@@ -9,10 +9,21 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use App\Rules\ValidCpf;
 use App\Http\Controllers\TabelaTemporalidadeController;
+use App\Http\Controllers\AuditoriaController;
+use App\Http\Controllers\LaiController;
+use App\Http\Controllers\AssinaturaController;
 use Inertia\Inertia;
 
 // Rota inicial
 Route::inertia('/', 'welcome')->name('home');
+
+// ==========================================
+// PORTAL LAI (público — sem autenticação)
+// ==========================================
+Route::get('/lai', [LaiController::class, 'index'])->name('lai.index');
+Route::get('/lai/verificar/{hash}', [LaiController::class, 'verificar'])->where('hash', '[a-fA-F0-9]{64}')->name('lai.verificar');
+Route::post('/lai/verificar/{hash}', [LaiController::class, 'verificarArquivo'])->where('hash', '[a-fA-F0-9]{64}')->name('lai.verificar.post');
+Route::get('/lai/{id}/download', [LaiController::class, 'download'])->whereNumber('id')->name('lai.download');
 
 // Rotas autenticadas
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -232,7 +243,7 @@ Route::post('/documentos', function (Request $request) {
     // VISUALIZAR DOCUMENTO
     // ==========================================
 Route::get('/documentos/{id}', function ($id) {
-    $documento = DocumentoDigitalizado::with('tabelaTemporalidade')->findOrFail($id);
+    $documento = DocumentoDigitalizado::with(['tabelaTemporalidade', 'assinaturaRecente'])->findOrFail($id);
     
     // Registrar visualização na auditoria
     TrilhaAuditoria::create([
@@ -245,6 +256,7 @@ Route::get('/documentos/{id}', function ($id) {
     
     return Inertia::render('Documentos/Show', [
         'documento' => $documento,
+        'assinatura' => $documento->assinaturaRecente,
     ]);
 })->name('documentos.show');
 
@@ -338,10 +350,54 @@ Route::get('/documentos/{id}/visualizar', function ($id) {
     })->name('documentos.verificar');
 
     // ==========================================
+    // PUBLICAÇÃO NO PORTAL LAI
+    // ==========================================
+    Route::patch('/documentos/{id}/publicacao', function (Request $request, $id) {
+        $documento = DocumentoDigitalizado::findOrFail($id);
+        $publicar = $request->boolean('publico');
+
+        // Trava de destinação: GUARDA_PERMANENTE (destinação) ou ASSINADO (status)
+        if ($publicar && ! $documento->podeSerPublico()) {
+            return redirect()
+                ->route('documentos.show', $documento->id)
+                ->with('toast', [
+                    'type' => 'error',
+                    'message' => 'Só é possível publicar documentos com destinação GUARDA_PERMANENTE ou status ASSINADO.',
+                ]);
+        }
+
+        // O model limpa/seta publicado_em automaticamente (invariante).
+        $documento->publico = $publicar;
+        $documento->save();
+
+        return redirect()
+            ->route('documentos.show', $documento->id)
+            ->with('toast', [
+                'type' => 'success',
+                'message' => $publicar
+                    ? 'Documento publicado no Portal LAI.'
+                    : 'Documento removido do Portal LAI.',
+            ]);
+    })->name('documentos.publicacao');
+
+    // ==========================================
+    // ASSINATURA DIGITAL
+    // ==========================================
+    Route::post('/documentos/{id}/assinar', [AssinaturaController::class, 'assinar'])->name('documentos.assinar');
+    Route::post('/documentos/{id}/assinatura/revogar', [AssinaturaController::class, 'revogar'])->name('documentos.assinatura.revogar');
+    Route::post('/documentos/{id}/assinatura/verificar', [AssinaturaController::class, 'verificar'])->name('documentos.assinatura.verificar');
+
+    // ==========================================
     // TABELA DE TEMPORALIDADE DOCUMENTAL (TTD)
     // ==========================================
     Route::resource('ttd', TabelaTemporalidadeController::class)
         ->except(['show']);
+
+    // ==========================================
+    // AUDITORIA
+    // ==========================================
+    Route::get('/auditoria', [AuditoriaController::class, 'index'])
+        ->name('auditoria.index');
 });
 
 // Rotas de configurações (settings)

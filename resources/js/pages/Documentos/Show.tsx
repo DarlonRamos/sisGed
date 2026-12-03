@@ -1,17 +1,23 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowLeft,
     Download,
     ShieldCheck,
     FileText,
     Calendar,
+    Globe,
     HardDrive,
     Eye,
+    Lock,
     Table2,
     Clock,
+    PenLine,
+    Trash2,
 } from 'lucide-react';
+import { useState } from 'react';
 import AppLayout from '@/layouts/app-layout';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import {
     Card,
     CardContent,
@@ -54,14 +60,34 @@ interface Documento {
     equipamento_scanner: string | null;
     destinacao_final: string;
     status: string;
+    publico: boolean;
+    publicado_em: string | null;
     created_at: string;
+}
+
+interface Assinatura {
+    id: number;
+    tipo: 'SIMULADA' | 'ICP_BRASIL';
+    status: 'ASSINADA' | 'INVALIDA' | 'REVOGADA';
+    algoritmo: string;
+    hash_documento: string;
+    certificado_titular: string | null;
+    certificado_emissor: string | null;
+    assinado_em: string | null;
+    carimbo_tempo: string | null;
+    detalhes?: {
+        simulada?: boolean;
+        aviso?: string;
+        usuario_nome?: string;
+    } | null;
 }
 
 interface Props {
     documento: Documento;
+    assinatura?: Assinatura | null;
 }
 
-export default function Show({ documento }: Props) {
+export default function Show({ documento, assinatura }: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Documentos', href: '/documentos' },
         { title: documento.titulo, href: `/documentos/${documento.id}` },
@@ -92,6 +118,77 @@ export default function Show({ documento }: Props) {
     };
 
     const ttd = documento.tabela_temporalidade;
+
+    // Trava de publicação (mesma regra do backend)
+    const podePublicar =
+        documento.destinacao_final === 'GUARDA_PERMANENTE' ||
+        documento.status === 'ASSINADO';
+
+    const [processandoPublicacao, setProcessandoPublicacao] = useState(false);
+
+    const alternarPublicacao = () => {
+        setProcessandoPublicacao(true);
+
+        router.patch(
+            `/documentos/${documento.id}/publicacao`,
+            { publico: !documento.publico },
+            {
+                preserveScroll: true,
+                onFinish: () => setProcessandoPublicacao(false),
+            },
+        );
+    };
+
+    const [processandoAssinatura, setProcessandoAssinatura] = useState(false);
+    const assinaturaAtiva = assinatura?.status === 'ASSINADA';
+
+    const assinarSimulada = () => {
+        const confirmado = window.confirm(
+            'Registrar uma assinatura SIMULADA?\n\nEla não tem validade jurídica e NÃO libera a publicação no Portal LAI.',
+        );
+
+        if (!confirmado) {
+            return;
+        }
+
+        setProcessandoAssinatura(true);
+        router.post(
+            `/documentos/${documento.id}/assinar`,
+            { tipo: 'SIMULADA' },
+            {
+                preserveScroll: true,
+                onFinish: () => setProcessandoAssinatura(false),
+            },
+        );
+    };
+
+    const revogarAssinatura = () => {
+        if (!window.confirm('Remover a assinatura deste documento?')) {
+            return;
+        }
+
+        setProcessandoAssinatura(true);
+        router.post(
+            `/documentos/${documento.id}/assinatura/revogar`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setProcessandoAssinatura(false),
+            },
+        );
+    };
+
+    const verificarAssinatura = () => {
+        setProcessandoAssinatura(true);
+        router.post(
+            `/documentos/${documento.id}/assinatura/verificar`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setProcessandoAssinatura(false),
+            },
+        );
+    };
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
@@ -145,6 +242,253 @@ export default function Show({ documento }: Props) {
                         </Button>
                     </Link>
                 </div>
+
+                {/* Card: Publicação no Portal LAI */}
+                <Card
+                    className={
+                        documento.publico
+                            ? 'border-green-200 bg-green-50/50 dark:border-green-900 dark:bg-green-950/20'
+                            : undefined
+                    }
+                >
+                    <CardHeader>
+                        <div className="flex items-start justify-between gap-4">
+                            <div>
+                                <CardTitle className="flex items-center gap-2">
+                                    <Globe className="h-5 w-5" />
+                                    Portal LAI
+                                </CardTitle>
+                                <CardDescription>
+                                    Transparência ativa — cópia autenticada
+                                    disponível ao cidadão
+                                </CardDescription>
+                            </div>
+                            {documento.publico ? (
+                                <Badge className="bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300">
+                                    🌐 Publicado
+                                </Badge>
+                            ) : (
+                                <Badge variant="secondary">Não publicado</Badge>
+                            )}
+                        </div>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        {documento.publico ? (
+                            <p className="text-sm">
+                                Publicado em{' '}
+                                <strong>
+                                    {formatarData(documento.publicado_em)}
+                                </strong>
+                                . O cidadão pode baixar a cópia autenticada (PDF
+                                + espelho de metadados + hash SHA-256).
+                            </p>
+                        ) : podePublicar ? (
+                            <p className="text-muted-foreground text-sm">
+                                Este documento atende à regra de publicação
+                                (destinação GUARDA_PERMANENTE ou status
+                                ASSINADO) e pode ser exposto no Portal LAI.
+                            </p>
+                        ) : (
+                            <p className="text-sm text-yellow-700 dark:text-yellow-400">
+                                <strong>Publicação bloqueada.</strong> Só é
+                                permitido publicar documentos com destinação{' '}
+                                <strong>GUARDA_PERMANENTE</strong> ou status{' '}
+                                <strong>ASSINADO</strong>. Este documento é{' '}
+                                {documento.destinacao_final ===
+                                'GUARDA_TEMPORARIA'
+                                    ? 'de guarda temporária'
+                                    : documento.destinacao_final}{' '}
+                                e está com status {documento.status}.
+                            </p>
+                        )}
+
+                        <Button
+                            onClick={alternarPublicacao}
+                            disabled={
+                                processandoPublicacao ||
+                                (!documento.publico && !podePublicar)
+                            }
+                            variant={documento.publico ? 'outline' : 'default'}
+                        >
+                            {processandoPublicacao ? (
+                                <Spinner className="mr-2 h-4 w-4" />
+                            ) : documento.publico ? (
+                                <Lock className="mr-2 h-4 w-4" />
+                            ) : (
+                                <Globe className="mr-2 h-4 w-4" />
+                            )}
+                            {documento.publico
+                                ? 'Despublicar'
+                                : 'Publicar no Portal LAI'}
+                        </Button>
+                    </CardContent>
+                </Card>
+
+                {/* Card: Assinatura Digital */}
+                <Card
+                    className={
+                        assinaturaAtiva
+                            ? assinatura?.tipo === 'ICP_BRASIL'
+                                ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20'
+                                : 'border-amber-200 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/20'
+                            : undefined
+                    }
+                >
+                    <CardHeader>
+                        <div className="flex items-start justify-between gap-4">
+                            <div>
+                                <CardTitle className="flex items-center gap-2">
+                                    <PenLine className="h-5 w-5" />
+                                    Assinatura Digital
+                                </CardTitle>
+                                <CardDescription>
+                                    ICP-Brasil — validade jurídica do documento
+                                </CardDescription>
+                            </div>
+                            {assinatura ? (
+                                <Badge
+                                    className={
+                                        assinatura.status === 'INVALIDA'
+                                            ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                                            : assinatura.status === 'REVOGADA'
+                                              ? 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300'
+                                              : assinatura.tipo === 'ICP_BRASIL'
+                                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                    }
+                                >
+                                    {assinatura.status === 'INVALIDA'
+                                        ? 'Inválida'
+                                        : assinatura.status === 'REVOGADA'
+                                          ? 'Revogada'
+                                          : assinatura.tipo === 'ICP_BRASIL'
+                                            ? 'ICP-Brasil'
+                                            : 'Simulada'}
+                                </Badge>
+                            ) : (
+                                <Badge variant="secondary">
+                                    Sem assinatura
+                                </Badge>
+                            )}
+                        </div>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        {assinaturaAtiva && assinatura ? (
+                            <>
+                                {assinatura.tipo === 'SIMULADA' && (
+                                    <p className="rounded-md bg-amber-100/60 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                                        <strong>Sem validade jurídica.</strong>{' '}
+                                        Assinatura de demonstração: não altera o
+                                        status do documento nem libera a
+                                        publicação no Portal LAI.
+                                    </p>
+                                )}
+
+                                <div className="grid gap-4 md:grid-cols-2">
+                                    <div>
+                                        <p className="text-muted-foreground text-sm">
+                                            Titular
+                                        </p>
+                                        <p className="font-medium">
+                                            {assinatura.certificado_titular ||
+                                                '—'}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <p className="text-muted-foreground text-sm">
+                                            Data da assinatura
+                                        </p>
+                                        <p className="font-medium">
+                                            {formatarData(
+                                                assinatura.assinado_em,
+                                            )}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <p className="text-muted-foreground text-sm">
+                                            Algoritmo
+                                        </p>
+                                        <p className="font-medium">
+                                            {assinatura.algoritmo}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <p className="text-muted-foreground text-sm">
+                                            Emissor do certificado
+                                        </p>
+                                        <p className="font-medium">
+                                            {assinatura.certificado_emissor ||
+                                                '—'}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <p className="text-muted-foreground mb-2 text-sm">
+                                        Hash assinado (SHA-256)
+                                    </p>
+                                    <code className="bg-muted block rounded-md p-3 text-xs break-all">
+                                        {assinatura.hash_documento}
+                                    </code>
+                                </div>
+
+                                <div className="flex flex-wrap gap-2">
+                                    <Button
+                                        onClick={verificarAssinatura}
+                                        disabled={processandoAssinatura}
+                                        variant="outline"
+                                    >
+                                        {processandoAssinatura ? (
+                                            <Spinner className="mr-2 h-4 w-4" />
+                                        ) : (
+                                            <ShieldCheck className="mr-2 h-4 w-4" />
+                                        )}
+                                        Verificar assinatura
+                                    </Button>
+                                    <Button
+                                        onClick={revogarAssinatura}
+                                        disabled={processandoAssinatura}
+                                        variant="ghost"
+                                    >
+                                        <Trash2 className="mr-2 h-4 w-4" />
+                                        Remover assinatura
+                                    </Button>
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                {assinatura && (
+                                    <p className="text-muted-foreground text-sm">
+                                        A assinatura anterior está{' '}
+                                        {assinatura.status === 'INVALIDA'
+                                            ? 'inválida (o arquivo foi alterado após a assinatura)'
+                                            : 'revogada'}
+                                        .
+                                    </p>
+                                )}
+                                <p className="text-muted-foreground text-sm">
+                                    A assinatura ICP-Brasil exige um certificado
+                                    digital A1 (.pfx) ou A3 (token), que ainda
+                                    não está configurado neste ambiente. Por
+                                    enquanto é possível registrar uma assinatura{' '}
+                                    <strong>simulada</strong>, apenas para
+                                    demonstrar o fluxo.
+                                </p>
+                                <Button
+                                    onClick={assinarSimulada}
+                                    disabled={processandoAssinatura}
+                                >
+                                    {processandoAssinatura ? (
+                                        <Spinner className="mr-2 h-4 w-4" />
+                                    ) : (
+                                        <PenLine className="mr-2 h-4 w-4" />
+                                    )}
+                                    Registrar assinatura simulada
+                                </Button>
+                            </>
+                        )}
+                    </CardContent>
+                </Card>
 
                 {/* Card: TTD Vinculada */}
                 {ttd ? (

@@ -16,19 +16,20 @@ class TrilhaAuditoria extends Model
         'documento_digitalizado_id',
         'usuario_id',
         'acao', // CRIOU, VISUALIZOU, BAIXOU, ASSINOU, ELIMINOU, VERIFICOU
+        'origem', // APP | LAI | API | SISTEMA
         'detalhes',
         'ip_origem',
-        'user_agent'
+        'user_agent',
     ];
 
     protected $casts = [
-        'detalhes' => 'array'
+        'detalhes' => 'array',
     ];
 
     // Relacionamento inverso
     public function documento(): BelongsTo
     {
-        return $this->belongsTo(DocumentoDigitalizado::class);
+        return $this->belongsTo(DocumentoDigitalizado::class, 'documento_digitalizado_id');
     }
 
     // Relacionamento com usuário

@@ -3,6 +3,7 @@ import {
     BookOpen,
     FileText,
     FolderGit2,
+    History,
     LayoutGrid,
     Table2,
     Upload,
@@ -46,6 +47,11 @@ const mainNavItems: NavItem[] = [
         title: 'Tabela de Temporalidade',
         href: '/ttd' as any,
         icon: Table2,
+    },
+    {
+        title: 'Auditoria',
+        href: '/auditoria' as any,
+        icon: History,
     },
 ];
 
