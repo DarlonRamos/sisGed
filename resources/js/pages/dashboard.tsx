@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import {
     FileText,
     FileCheck,
@@ -58,6 +58,13 @@ const statusColors: Record<string, string> = {
 };
 
 export default function Dashboard({ stats, ultimos_documentos }: Props) {
+    const { auth } = usePage().props as {
+        auth?: { roles?: string[]; permissions?: string[] };
+    };
+    const permissions = auth?.permissions ?? [];
+    const podeCriar = permissions.includes('documentos.criar');
+    const semPerfil = (auth?.roles ?? []).length === 0;
+
     const formatarTamanho = (bytes: number) => {
         if (bytes < 1024) return bytes + ' B';
         if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
@@ -97,13 +104,31 @@ export default function Dashboard({ stats, ultimos_documentos }: Props) {
                             Visão geral do acervo documental digitalizado
                         </p>
                     </div>
-                    <Link href="/documentos/upload">
-                        <Button size="lg">
-                            <Upload className="mr-2 h-5 w-5" />
-                            Novo Documento
-                        </Button>
-                    </Link>
+                    {podeCriar && (
+                        <Link href="/documentos/upload">
+                            <Button size="lg">
+                                <Upload className="mr-2 h-5 w-5" />
+                                Novo Documento
+                            </Button>
+                        </Link>
+                    )}
                 </div>
+
+                {semPerfil && (
+                    <Card className="border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
+                        <CardHeader>
+                            <CardTitle className="text-base">
+                                Perfil de acesso pendente
+                            </CardTitle>
+                            <CardDescription>
+                                Sua conta ainda não tem um perfil de acesso.
+                                Peça ao Arquivista Chefe para atribuir um perfil
+                                na tela “Usuários”. Enquanto isso, você verá
+                                apenas o painel.
+                            </CardDescription>
+                        </CardHeader>
+                    </Card>
+                )}
 
                 {/* Cards de Estatísticas Principais */}
                 <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
