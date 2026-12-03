@@ -6,7 +6,7 @@ import {
     CheckCircle2,
     AlertCircle,
 } from 'lucide-react';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import axios from 'axios';
 import AppLayout from '@/layouts/app-layout';
 import { Button } from '@/components/ui/button';
@@ -53,7 +53,21 @@ export default function Upload({ ttds }: Props) {
     const [processing, setProcessing] = useState(false);
     const [progress, setProgress] = useState<number | null>(null);
     const [errors, setErrors] = useState<Record<string, string[]>>({});
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (!arquivo) {
+            setPreviewUrl(null);
+
+            return;
+        }
+
+        const url = URL.createObjectURL(arquivo);
+        setPreviewUrl(url);
+
+        return () => URL.revokeObjectURL(url);
+    }, [arquivo]);
 
     const [data, setData] = useState({
         titulo: '',
@@ -64,6 +78,7 @@ export default function Upload({ ttds }: Props) {
         operador_responsavel_cpf: '',
         operador_responsavel_nome: '',
         equipamento_scanner: '',
+        resolucao_dpi: '300',
         destinacao_final: 'GUARDA_TEMPORARIA',
     });
 
@@ -156,6 +171,7 @@ export default function Upload({ ttds }: Props) {
                 data.operador_responsavel_nome,
             );
             formData.append('equipamento_scanner', data.equipamento_scanner);
+            formData.append('resolucao_dpi', data.resolucao_dpi);
             formData.append('destinacao_final', data.destinacao_final);
 
             const response = await axios.post(
@@ -182,9 +198,16 @@ export default function Upload({ ttds }: Props) {
                 toast.success('Documento digitalizado com sucesso!', {
                     description: `Título: ${response.data.documento?.titulo}`,
                 });
+
+                if (response.data.aviso) {
+                    toast.warning('Atenção: PDF/A não identificado', {
+                        description: response.data.aviso,
+                    });
+                }
+
                 setTimeout(() => {
                     window.location.href = '/documentos';
-                }, 1000);
+                }, 1500);
             }
         } catch (error: any) {
             setProcessing(false);
@@ -371,6 +394,18 @@ export default function Upload({ ttds }: Props) {
                                     >
                                         <X className="h-4 w-4" />
                                     </Button>
+                                </div>
+                            )}
+                            {previewUrl && (
+                                <div className="mt-4">
+                                    <p className="text-muted-foreground mb-2 text-sm">
+                                        Pré-visualização do PDF
+                                    </p>
+                                    <iframe
+                                        src={previewUrl}
+                                        title="Pré-visualização do PDF"
+                                        className="h-[480px] w-full rounded-lg border"
+                                    />
                                 </div>
                             )}
                             <InputError
@@ -659,6 +694,36 @@ export default function Upload({ ttds }: Props) {
                                 <InputError
                                     message={errors.equipamento_scanner?.[0]}
                                 />
+                            </div>
+
+                            <div className="grid gap-2">
+                                <Label htmlFor="resolucao_dpi">
+                                    Resolução da Digitalização (DPI) *
+                                </Label>
+                                <Input
+                                    id="resolucao_dpi"
+                                    name="resolucao_dpi"
+                                    type="number"
+                                    min={300}
+                                    max={1200}
+                                    step={1}
+                                    value={data.resolucao_dpi}
+                                    onChange={(e) =>
+                                        setField(
+                                            'resolucao_dpi',
+                                            e.target.value,
+                                        )
+                                    }
+                                    required
+                                />
+                                <InputError
+                                    message={errors.resolucao_dpi?.[0]}
+                                />
+                                <p className="text-muted-foreground text-xs">
+                                    Mínimo de 300 DPI, conforme o Decreto
+                                    10.278/2020. Informe a resolução usada no
+                                    scanner.
+                                </p>
                             </div>
                         </CardContent>
                     </Card>

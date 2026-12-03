@@ -5,6 +5,7 @@ use App\Models\DocumentoDigitalizado;
 use App\Models\TrilhaAuditoria;
 use App\Models\TabelaTemporalidade;
 use App\Rules\ValidCpf;
+use App\Services\PdfValidationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -49,6 +50,7 @@ Route::middleware('auth:sanctum')->group(function () {
                 'operador_responsavel_cpf' => ['required', 'string', 'max:14', new ValidCpf()],
                 'operador_responsavel_nome' => 'required|string|max:255',
                 'equipamento_scanner' => 'nullable|string|max:100',
+                'resolucao_dpi' => 'nullable|integer|min:300|max:1200',
                 'destinacao_final' => 'required|in:GUARDA_PERMANENTE,GUARDA_TEMPORARIA',
             ], [
                 'tabela_temporalidade_id.required' => 'O tipo documental é obrigatório.',
@@ -57,6 +59,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
             // 1. Pegar o arquivo
             $arquivo = $request->file('arquivo');
+            $validacaoPdf = app(PdfValidationService::class)->analisar($arquivo->getRealPath());
 
             // 2. Calcular SHA-256
             $hash = hash_file('sha256', $arquivo->getRealPath());
@@ -93,8 +96,8 @@ Route::middleware('auth:sanctum')->group(function () {
                 'caminho_arquivo' => $caminhoSalvo,
                 'hash_sha256' => $hash,
                 'tamanho_arquivo' => $arquivo->getSize(),
-                'formato_arquivo' => 'PDF/A-1b',
-                'resolucao_dpi' => 300,
+                'formato_arquivo' => $validacaoPdf['formato'],
+                'resolucao_dpi' => $validated['resolucao_dpi'] ?? 300,
                 'data_hora_digitalizacao' => now(),
                 'operador_responsavel_cpf' => $cpfFormatado,
                 'operador_responsavel_nome' => $validated['operador_responsavel_nome'],
@@ -112,6 +115,8 @@ Route::middleware('auth:sanctum')->group(function () {
                 'detalhes' => [
                     'titulo' => $documento->titulo,
                     'hash' => $hash,
+                    'pdfa' => $validacaoPdf['pdfa'],
+                    'formato' => $validacaoPdf['formato'],
                 ],
                 'ip_origem' => $request->ip(),
                 'user_agent' => $request->userAgent(),
@@ -121,6 +126,9 @@ Route::middleware('auth:sanctum')->group(function () {
                 'success' => true,
                 'message' => 'Documento digitalizado com sucesso!',
                 'documento' => $documento,
+                'aviso' => $validacaoPdf['pdfa']
+                    ? null
+                    : 'O arquivo não foi identificado como PDF/A. O formato foi registrado como PDF.',
             ], 201);
 
         } catch (\Illuminate\Validation\ValidationException $e) {

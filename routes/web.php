@@ -12,6 +12,7 @@ use App\Http\Controllers\TabelaTemporalidadeController;
 use App\Http\Controllers\AuditoriaController;
 use App\Http\Controllers\LaiController;
 use App\Http\Controllers\AssinaturaController;
+use App\Services\PdfValidationService;
 use Inertia\Inertia;
 
 // Rota inicial
@@ -164,10 +165,12 @@ Route::post('/documentos', function (Request $request) {
             'operador_responsavel_cpf' => ['required', 'string', 'max:14', new ValidCpf()],
             'operador_responsavel_nome' => 'required|string|max:255',
             'equipamento_scanner' => 'nullable|string|max:100',
+            'resolucao_dpi' => 'nullable|integer|min:300|max:1200',
             'destinacao_final' => 'required|in:GUARDA_PERMANENTE,GUARDA_TEMPORARIA',
         ]);
 
         $arquivo = $request->file('arquivo');
+        $validacaoPdf = app(PdfValidationService::class)->analisar($arquivo->getRealPath());
         $hash = hash_file('sha256', $arquivo->getRealPath());
         $nomeArquivo = $hash . '.pdf';
 
@@ -193,8 +196,8 @@ Route::post('/documentos', function (Request $request) {
             'caminho_arquivo' => $caminhoSalvo,
             'hash_sha256' => $hash,
             'tamanho_arquivo' => $arquivo->getSize(),
-            'formato_arquivo' => 'PDF/A-1b',
-            'resolucao_dpi' => 300,
+            'formato_arquivo' => $validacaoPdf['formato'],
+            'resolucao_dpi' => $validated['resolucao_dpi'] ?? 300,
             'data_hora_digitalizacao' => now(),
             'operador_responsavel_cpf' => $cpfFormatado,
             'operador_responsavel_nome' => $validated['operador_responsavel_nome'],
@@ -208,7 +211,12 @@ Route::post('/documentos', function (Request $request) {
             'documento_digitalizado_id' => $documento->id,
             'usuario_id' => Auth::id(),
             'acao' => 'CRIOU',
-            'detalhes' => ['titulo' => $documento->titulo, 'hash' => $hash],
+            'detalhes' => [
+                'titulo' => $documento->titulo,
+                'hash' => $hash,
+                'pdfa' => $validacaoPdf['pdfa'],
+                'formato' => $validacaoPdf['formato'],
+            ],
             'ip_origem' => $request->ip(),
             'user_agent' => $request->userAgent(),
         ]);
@@ -219,13 +227,18 @@ Route::post('/documentos', function (Request $request) {
                 'success' => true,
                 'message' => 'Documento digitalizado com sucesso!',
                 'documento' => $documento,
+                'aviso' => $validacaoPdf['pdfa']
+                    ? null
+                    : 'O arquivo não foi identificado como PDF/A. O formato foi registrado como PDF.',
             ], 201);
         }
 
         return redirect()->route('documentos.index')
     ->with('toast', [
-        'type' => 'success',
-        'message' => 'Documento digitalizado com sucesso!',
+        'type' => $validacaoPdf['pdfa'] ? 'success' : 'warning',
+        'message' => $validacaoPdf['pdfa']
+            ? 'Documento digitalizado com sucesso!'
+            : 'Documento salvo, mas não foi identificado como PDF/A. O formato foi registrado como PDF.',
     ]);
 
     } catch (\Illuminate\Validation\ValidationException $e) {
