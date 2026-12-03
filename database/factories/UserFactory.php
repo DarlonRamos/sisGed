@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
 
 /**
  * @extends Factory<User>
@@ -34,6 +35,20 @@ class UserFactory extends Factory
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
         ];
+    }
+
+    /**
+     * Por padrão o usuário de teste recebe o perfil administrativo, para que
+     * os testes de funcionalidades continuem válidos. Testes de permissão
+     * podem trocar o perfil com syncRoles().
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(function (User $user): void {
+            if (Role::query()->where('name', 'Arquivista Chefe')->exists()) {
+                $user->assignRole('Arquivista Chefe');
+            }
+        });
     }
 
     /**

@@ -2,14 +2,15 @@
 
 use App\Http\Controllers\DocumentoDigitalizadoController;
 use App\Models\DocumentoDigitalizado;
-use App\Models\TrilhaAuditoria;
 use App\Models\TabelaTemporalidade;
+use App\Models\TrilhaAuditoria;
 use App\Rules\ValidCpf;
 use App\Services\PdfValidationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 /*
 |--------------------------------------------------------------------------
@@ -24,16 +25,20 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 // Rotas de Documentos Digitalizados (protegidas por autenticação)
 Route::middleware('auth:sanctum')->group(function () {
     // Listar todos os documentos
-    Route::get('/documentos', [DocumentoDigitalizadoController::class, 'index']);
+    Route::get('/documentos', [DocumentoDigitalizadoController::class, 'index'])
+        ->middleware('permission:documentos.visualizar');
 
     // Mostrar um documento específico
-    Route::get('/documentos/{id}', [DocumentoDigitalizadoController::class, 'show']);
+    Route::get('/documentos/{id}', [DocumentoDigitalizadoController::class, 'show'])
+        ->middleware('permission:documentos.visualizar');
 
     // Baixar o arquivo do documento
-    Route::get('/documentos/{id}/download', [DocumentoDigitalizadoController::class, 'download']);
+    Route::get('/documentos/{id}/download', [DocumentoDigitalizadoController::class, 'download'])
+        ->middleware('permission:documentos.baixar');
 
     // Verificar integridade do documento
-    Route::get('/documentos/{id}/verificar', [DocumentoDigitalizadoController::class, 'verificarIntegridade']);
+    Route::get('/documentos/{id}/verificar', [DocumentoDigitalizadoController::class, 'verificarIntegridade'])
+        ->middleware('permission:documentos.visualizar');
 
     // ==========================================
     // UPLOAD VIA API (retorna JSON com erros)
@@ -47,7 +52,7 @@ Route::middleware('auth:sanctum')->group(function () {
                 'data_emissao_original_papel' => 'nullable|date',
                 'localizacao_fisica_original' => 'nullable|string|max:255',
                 'tabela_temporalidade_id' => 'required|integer|exists:tabela_temporalidades,id',
-                'operador_responsavel_cpf' => ['required', 'string', 'max:14', new ValidCpf()],
+                'operador_responsavel_cpf' => ['required', 'string', 'max:14', new ValidCpf],
                 'operador_responsavel_nome' => 'required|string|max:255',
                 'equipamento_scanner' => 'nullable|string|max:100',
                 'resolucao_dpi' => 'nullable|integer|min:300|max:1200',
@@ -65,11 +70,11 @@ Route::middleware('auth:sanctum')->group(function () {
             $hash = hash_file('sha256', $arquivo->getRealPath());
 
             // 3. Gerar nome único
-            $nomeArquivo = $hash . '.pdf';
+            $nomeArquivo = $hash.'.pdf';
 
             // 4. Salvar no storage
             $caminhoSalvo = $arquivo->storeAs(
-                'documentos/' . date('Y/m/d'),
+                'documentos/'.date('Y/m/d'),
                 $nomeArquivo,
                 'public'
             );
@@ -131,16 +136,16 @@ Route::middleware('auth:sanctum')->group(function () {
                     : 'O arquivo não foi identificado como PDF/A. O formato foi registrado como PDF.',
             ], 201);
 
-        } catch (\Illuminate\Validation\ValidationException $e) {
+        } catch (ValidationException $e) {
             return response()->json([
                 'success' => false,
                 'errors' => $e->errors(),
             ], 422);
-        } catch (\Exception $e) {
+        } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'errors' => ['geral' => ['Erro ao processar: ' . $e->getMessage()]],
+                'errors' => ['geral' => ['Erro ao processar: '.$e->getMessage()]],
             ], 500);
         }
-    });
+    })->middleware('permission:documentos.criar');
 });

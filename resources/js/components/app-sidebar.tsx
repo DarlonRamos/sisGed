@@ -7,6 +7,7 @@ import {
     LayoutGrid,
     Table2,
     Upload,
+    Users,
 } from 'lucide-react';
 
 import AppLogoIcon from '@/components/app-logo-icon';
@@ -25,7 +26,7 @@ import {
 } from '@/components/ui/sidebar';
 
 import { dashboard } from '@/routes';
-import type { NavItem } from '@/types';
+import type { Auth, NavItem } from '@/types';
 
 const mainNavItems: NavItem[] = [
     {
@@ -37,21 +38,31 @@ const mainNavItems: NavItem[] = [
         title: 'Documentos',
         href: '/documentos' as any,
         icon: FileText,
+        permission: 'documentos.visualizar',
     },
     {
         title: 'Novo Documento',
         href: '/documentos/upload' as any,
         icon: Upload,
+        permission: 'documentos.criar',
     },
     {
         title: 'Tabela de Temporalidade',
         href: '/ttd' as any,
         icon: Table2,
+        permission: 'ttd.gerenciar',
     },
     {
         title: 'Auditoria',
         href: '/auditoria' as any,
         icon: History,
+        permission: 'auditoria.visualizar',
+    },
+    {
+        title: 'Usuários',
+        href: '/usuarios' as any,
+        icon: Users,
+        permission: 'usuarios.gerenciar',
     },
 ];
 
@@ -69,7 +80,15 @@ const footerNavItems: NavItem[] = [
 ];
 
 export function AppSidebar() {
-    const { name } = usePage().props;
+    const { name, auth } = usePage().props as {
+        name: string;
+        auth?: Auth;
+    };
+
+    const permissions = auth?.permissions ?? [];
+    const itensVisiveis = mainNavItems.filter(
+        (item) => !item.permission || permissions.includes(item.permission),
+    );
 
     return (
         <Sidebar collapsible="icon" variant="inset">
@@ -111,7 +130,7 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={mainNavItems} />
+                <NavMain items={itensVisiveis} />
             </SidebarContent>
 
             <SidebarFooter>

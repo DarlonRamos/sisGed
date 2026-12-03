@@ -12,6 +12,7 @@ use App\Http\Controllers\TabelaTemporalidadeController;
 use App\Http\Controllers\AuditoriaController;
 use App\Http\Controllers\LaiController;
 use App\Http\Controllers\AssinaturaController;
+use App\Http\Controllers\UsuarioController;
 use App\Services\PdfValidationService;
 use Inertia\Inertia;
 
@@ -137,7 +138,7 @@ Route::get('dashboard', function () {
                 'ordem',
             ]),
         ]);
-    })->name('documentos.index');
+    })->name('documentos.index')->middleware('permission:documentos.visualizar');
 
         Route::get('/documentos/upload', function () {
         $ttds = TabelaTemporalidade::orderBy('tipo_documental')->get([
@@ -151,7 +152,7 @@ Route::get('dashboard', function () {
         return Inertia::render('Documentos/Upload', [
             'ttds' => $ttds,
         ]);
-    })->name('documentos.upload');
+    })->name('documentos.upload')->middleware('permission:documentos.criar');
 
 Route::post('/documentos', function (Request $request) {
     try {
@@ -250,7 +251,7 @@ Route::post('/documentos', function (Request $request) {
         }
         throw $e;
     }
-})->name('documentos.store');
+})->name('documentos.store')->middleware('permission:documentos.criar');
 
         // ==========================================
     // VISUALIZAR DOCUMENTO
@@ -271,7 +272,7 @@ Route::get('/documentos/{id}', function ($id) {
         'documento' => $documento,
         'assinatura' => $documento->assinaturaRecente,
     ]);
-})->name('documentos.show');
+})->name('documentos.show')->middleware('permission:documentos.visualizar');
 
     // ==========================================
     // DOWNLOAD DO ARQUIVO
@@ -298,7 +299,7 @@ Route::get('/documentos/{id}/download', function ($id) {
     
     // Força o download
     return response()->download($caminhoCompleto, $nomeArquivo);
-})->name('documentos.download');
+})->name('documentos.download')->middleware('permission:documentos.baixar');
 
 Route::get('/documentos/{id}/visualizar', function ($id) {
     $documento = DocumentoDigitalizado::findOrFail($id);
@@ -322,7 +323,7 @@ Route::get('/documentos/{id}/visualizar', function ($id) {
         'Content-Type' => 'application/pdf',
         'Content-Disposition' => 'inline; filename="' . $nomeArquivo . '"',
     ]);
-})->name('documentos.visualizar');
+})->name('documentos.visualizar')->middleware('permission:documentos.visualizar');
 
     // ==========================================
     // VERIFICAR INTEGRIDADE
@@ -360,7 +361,7 @@ Route::get('/documentos/{id}/visualizar', function ($id) {
             'integro' => $integro,
             'hash_atual' => $hashAtual,
         ]);
-    })->name('documentos.verificar');
+    })->name('documentos.verificar')->middleware('permission:documentos.visualizar');
 
     // ==========================================
     // PUBLICAÇÃO NO PORTAL LAI
@@ -391,26 +392,45 @@ Route::get('/documentos/{id}/visualizar', function ($id) {
                     ? 'Documento publicado no Portal LAI.'
                     : 'Documento removido do Portal LAI.',
             ]);
-    })->name('documentos.publicacao');
+    })->name('documentos.publicacao')->middleware('permission:lai.publicar');
 
     // ==========================================
     // ASSINATURA DIGITAL
     // ==========================================
-    Route::post('/documentos/{id}/assinar', [AssinaturaController::class, 'assinar'])->name('documentos.assinar');
-    Route::post('/documentos/{id}/assinatura/revogar', [AssinaturaController::class, 'revogar'])->name('documentos.assinatura.revogar');
-    Route::post('/documentos/{id}/assinatura/verificar', [AssinaturaController::class, 'verificar'])->name('documentos.assinatura.verificar');
+    Route::post('/documentos/{id}/assinar', [AssinaturaController::class, 'assinar'])
+        ->name('documentos.assinar')
+        ->middleware('permission:documentos.assinar');
+    Route::post('/documentos/{id}/assinatura/revogar', [AssinaturaController::class, 'revogar'])
+        ->name('documentos.assinatura.revogar')
+        ->middleware('permission:documentos.assinar');
+    Route::post('/documentos/{id}/assinatura/verificar', [AssinaturaController::class, 'verificar'])
+        ->name('documentos.assinatura.verificar')
+        ->middleware('permission:documentos.assinar');
 
     // ==========================================
     // TABELA DE TEMPORALIDADE DOCUMENTAL (TTD)
     // ==========================================
     Route::resource('ttd', TabelaTemporalidadeController::class)
-        ->except(['show']);
+        ->except(['show'])
+        ->middleware('permission:ttd.gerenciar');
 
     // ==========================================
     // AUDITORIA
     // ==========================================
     Route::get('/auditoria', [AuditoriaController::class, 'index'])
-        ->name('auditoria.index');
+        ->name('auditoria.index')
+        ->middleware('permission:auditoria.visualizar');
+
+    // ==========================================
+    // USUÁRIOS E PERFIS DE ACESSO
+    // ==========================================
+    Route::get('/usuarios', [UsuarioController::class, 'index'])
+        ->name('usuarios.index')
+        ->middleware('permission:usuarios.gerenciar');
+
+    Route::patch('/usuarios/{user}/perfil', [UsuarioController::class, 'atualizarPerfil'])
+        ->name('usuarios.perfil')
+        ->middleware('permission:usuarios.gerenciar');
 });
 
 // Rotas de configurações (settings)

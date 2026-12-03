@@ -19,10 +19,12 @@ export function NavUser() {
     const { auth } = usePage().props as {
         auth?: {
             user?: User | null;
+            roles?: string[];
         };
     };
 
     const user = auth?.user;
+    const perfil = auth?.roles?.[0];
     const getInitials = useInitials();
 
     if (!user) {
@@ -54,6 +56,11 @@ export function NavUser() {
                                 <span className="text-muted-foreground truncate text-xs">
                                     {user.email}
                                 </span>
+                                {perfil && (
+                                    <span className="text-muted-foreground truncate text-[10px] font-medium">
+                                        {perfil}
+                                    </span>
+                                )}
                             </div>
                             <ChevronsUpDown className="ml-auto size-4" />
                         </SidebarMenuButton>
