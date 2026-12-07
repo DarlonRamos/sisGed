@@ -5,7 +5,9 @@ import {
     FolderGit2,
     History,
     LayoutGrid,
+    MessageSquare,
     Table2,
+    Trash2,
     Upload,
     Users,
 } from 'lucide-react';
@@ -51,6 +53,18 @@ const mainNavItems: NavItem[] = [
         href: '/ttd' as any,
         icon: Table2,
         permission: 'ttd.gerenciar',
+    },
+    {
+        title: 'Eliminação de Papel',
+        href: '/eliminacao' as any,
+        icon: Trash2,
+        permission: 'eliminacao.gerenciar',
+    },
+    {
+        title: 'e-SIC',
+        href: '/esic/admin' as any,
+        icon: MessageSquare,
+        permission: 'esic.gerenciar',
     },
     {
         title: 'Auditoria',

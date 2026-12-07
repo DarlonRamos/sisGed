@@ -26,12 +26,29 @@ export default function LaiLayout({ children }: { children: React.ReactNode }) {
                         </div>
                     </Link>
 
-                    <Link href="/login">
-                        <Button variant="outline" size="sm">
-                            <Lock className="mr-2 h-4 w-4" />
-                            Área restrita
-                        </Button>
-                    </Link>
+                    <nav className="flex items-center gap-1">
+                        <Link href="/lai">
+                            <Button variant="ghost" size="sm">
+                                Documentos
+                            </Button>
+                        </Link>
+                        <Link href="/editais">
+                            <Button variant="ghost" size="sm">
+                                Editais
+                            </Button>
+                        </Link>
+                        <Link href="/esic">
+                            <Button variant="ghost" size="sm">
+                                e-SIC
+                            </Button>
+                        </Link>
+                        <Link href="/login">
+                            <Button variant="outline" size="sm">
+                                <Lock className="mr-2 h-4 w-4" />
+                                Área restrita
+                            </Button>
+                        </Link>
+                    </nav>
                 </div>
             </header>
 

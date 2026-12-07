@@ -13,6 +13,9 @@ use App\Http\Controllers\AuditoriaController;
 use App\Http\Controllers\LaiController;
 use App\Http\Controllers\AssinaturaController;
 use App\Http\Controllers\UsuarioController;
+use App\Http\Controllers\EliminacaoController;
+use App\Http\Controllers\EsicController;
+use App\Http\Controllers\EsicAdminController;
 use App\Services\PdfValidationService;
 use Inertia\Inertia;
 
@@ -26,6 +29,22 @@ Route::get('/lai', [LaiController::class, 'index'])->name('lai.index');
 Route::get('/lai/verificar/{hash}', [LaiController::class, 'verificar'])->where('hash', '[a-fA-F0-9]{64}')->name('lai.verificar');
 Route::post('/lai/verificar/{hash}', [LaiController::class, 'verificarArquivo'])->where('hash', '[a-fA-F0-9]{64}')->name('lai.verificar.post');
 Route::get('/lai/{id}/download', [LaiController::class, 'download'])->whereNumber('id')->name('lai.download');
+
+// ==========================================
+// ELIMINAÇÃO DE PAPEL (consulta pública e impugnação)
+// ==========================================
+Route::get('/editais', [EliminacaoController::class, 'publicoIndex'])->name('editais.index');
+Route::get('/editais/{edital}', [EliminacaoController::class, 'publicoShow'])->name('editais.show');
+Route::post('/editais/{edital}/impugnar', [EliminacaoController::class, 'impugnar'])->name('editais.impugnar');
+
+// ==========================================
+// e-SIC (LAI - Lei 12.527/2011)
+// ==========================================
+Route::get('/esic', [EsicController::class, 'index'])->name('esic.index');
+Route::post('/esic', [EsicController::class, 'store'])->name('esic.store');
+Route::get('/esic/protocolo/{protocolo}', [EsicController::class, 'protocolo'])->name('esic.protocolo');
+Route::get('/esic/acompanhar', [EsicController::class, 'acompanharForm'])->name('esic.acompanhar');
+Route::post('/esic/acompanhar', [EsicController::class, 'acompanhar'])->name('esic.acompanhar.post');
 
 // Rotas autenticadas
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -413,6 +432,32 @@ Route::get('/documentos/{id}/visualizar', function ($id) {
     Route::resource('ttd', TabelaTemporalidadeController::class)
         ->except(['show'])
         ->middleware('permission:ttd.gerenciar');
+
+    // ==========================================
+    // ELIMINAÇÃO DO PAPEL ORIGINAL (interno)
+    // ==========================================
+    Route::middleware('permission:eliminacao.gerenciar')->group(function () {
+        Route::get('/eliminacao', [EliminacaoController::class, 'index'])->name('eliminacao.index');
+        Route::get('/eliminacao/create', [EliminacaoController::class, 'create'])->name('eliminacao.create');
+        Route::post('/eliminacao', [EliminacaoController::class, 'store'])->name('eliminacao.store');
+        Route::get('/eliminacao/{edital}', [EliminacaoController::class, 'show'])->name('eliminacao.show');
+        Route::post('/eliminacao/{edital}/publicar', [EliminacaoController::class, 'publicar'])->name('eliminacao.publicar');
+        Route::post('/eliminacao/{edital}/ata', [EliminacaoController::class, 'registrarAta'])->name('eliminacao.ata');
+        Route::post('/eliminacao/{edital}/destruicao', [EliminacaoController::class, 'registrarDestruicao'])->name('eliminacao.destruicao');
+        Route::post('/eliminacao/impugnacoes/{impugnacao}/julgar', [EliminacaoController::class, 'julgar'])->name('eliminacao.julgar');
+    });
+
+    // ==========================================
+    // e-SIC (gestão interna)
+    // ==========================================
+    Route::middleware('permission:esic.gerenciar')->group(function () {
+        Route::get('/esic/admin', [EsicAdminController::class, 'index'])->name('esic.admin.index');
+        Route::get('/esic/admin/{pedido}', [EsicAdminController::class, 'show'])->name('esic.admin.show');
+        Route::patch('/esic/admin/{pedido}/classificar', [EsicAdminController::class, 'classificar'])->name('esic.admin.classificar');
+        Route::post('/esic/admin/{pedido}/prorrogar', [EsicAdminController::class, 'prorrogar'])->name('esic.admin.prorrogar');
+        Route::post('/esic/admin/{pedido}/responder', [EsicAdminController::class, 'responder'])->name('esic.admin.responder');
+        Route::post('/esic/admin/{pedido}/negar', [EsicAdminController::class, 'negar'])->name('esic.admin.negar');
+    });
 
     // ==========================================
     // AUDITORIA

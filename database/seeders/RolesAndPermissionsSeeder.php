@@ -30,6 +30,7 @@ class RolesAndPermissionsSeeder extends Seeder
         'auditoria.visualizar',
         'usuarios.gerenciar',
         'eliminacao.gerenciar',
+        'esic.gerenciar',
     ];
 
     /**
@@ -53,6 +54,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'auditoria.visualizar',
             'usuarios.gerenciar',
             'eliminacao.gerenciar',
+            'esic.gerenciar',
         ],
         'Comissão de Descarte' => [
             'documentos.visualizar',
