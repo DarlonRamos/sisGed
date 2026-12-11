@@ -1,97 +1,28 @@
 import { Link, usePage } from '@inertiajs/react';
-import {
-    BookOpen,
-    FileText,
-    FolderGit2,
-    History,
-    LayoutGrid,
-    MessageSquare,
-    Table2,
-    Trash2,
-    Upload,
-    Users,
-} from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 
 import AppLogoIcon from '@/components/app-logo-icon';
-import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
-import { NavUser } from '@/components/nav-user';
-
 import {
     Sidebar,
     SidebarContent,
-    SidebarFooter,
+    SidebarGroup,
+    SidebarGroupContent,
+    SidebarGroupLabel,
     SidebarHeader,
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
+    SidebarSeparator,
 } from '@/components/ui/sidebar';
-
+import {
+    filtrarPorPermissao,
+    gruposNavegacao,
+    linksPublicos,
+} from '@/lib/navigation';
+import { toUrl } from '@/lib/utils';
 import { dashboard } from '@/routes';
-import type { Auth, NavItem } from '@/types';
-
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Dashboard',
-        href: dashboard(),
-        icon: LayoutGrid,
-    },
-    {
-        title: 'Documentos',
-        href: '/documentos' as any,
-        icon: FileText,
-        permission: 'documentos.visualizar',
-    },
-    {
-        title: 'Novo Documento',
-        href: '/documentos/upload' as any,
-        icon: Upload,
-        permission: 'documentos.criar',
-    },
-    {
-        title: 'Tabela de Temporalidade',
-        href: '/ttd' as any,
-        icon: Table2,
-        permission: 'ttd.gerenciar',
-    },
-    {
-        title: 'Eliminação de Papel',
-        href: '/eliminacao' as any,
-        icon: Trash2,
-        permission: 'eliminacao.gerenciar',
-    },
-    {
-        title: 'e-SIC',
-        href: '/esic/admin' as any,
-        icon: MessageSquare,
-        permission: 'esic.gerenciar',
-    },
-    {
-        title: 'Auditoria',
-        href: '/auditoria' as any,
-        icon: History,
-        permission: 'auditoria.visualizar',
-    },
-    {
-        title: 'Usuários',
-        href: '/usuarios' as any,
-        icon: Users,
-        permission: 'usuarios.gerenciar',
-    },
-];
-
-const footerNavItems: NavItem[] = [
-    {
-        title: 'Repositório',
-        href: 'https://github.com/laravel/react-starter-kit' as any,
-        icon: FolderGit2,
-    },
-    {
-        title: 'Documentação',
-        href: 'https://laravel.com/docs/starter-kits#react' as any,
-        icon: BookOpen,
-    },
-];
+import type { Auth } from '@/types';
 
 export function AppSidebar() {
     const { name, auth } = usePage().props as {
@@ -99,42 +30,31 @@ export function AppSidebar() {
         auth?: Auth;
     };
 
-    const permissions = auth?.permissions ?? [];
-    const itensVisiveis = mainNavItems.filter(
-        (item) => !item.permission || permissions.includes(item.permission),
+    const grupos = filtrarPorPermissao(
+        gruposNavegacao,
+        auth?.permissions ?? [],
     );
 
     return (
         <Sidebar collapsible="icon" variant="inset">
-            <SidebarHeader>
+            <SidebarHeader className="pb-2">
                 <SidebarMenu>
                     <SidebarMenuItem>
-                        {/*
-                         * IMPORTANTE:
-                         * O SidebarTrigger não fica mais dentro do Sidebar.
-                         *
-                         * Isso impede que o botão de retração dispute espaço
-                         * com o logo e evita a sobreposição observada no modo
-                         * colapsado.
-                         */}
-                        <SidebarMenuButton size="lg" asChild>
+                        <SidebarMenuButton
+                            size="lg"
+                            asChild
+                            className="hover:bg-sidebar-accent/60 rounded-xl"
+                        >
                             <Link href={dashboard()} prefetch>
-                                {/*
-                                 * Ícone do logo:
-                                 * fica sempre visível, inclusive no modo "icon".
-                                 */}
-                                <div className="bg-sidebar-primary text-sidebar-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
-                                    <AppLogoIcon className="size-5 fill-current text-white dark:text-black" />
+                                <div className="bg-card ring-sidebar-border flex size-9 shrink-0 items-center justify-center rounded-xl p-1 shadow-sm ring-1">
+                                    <AppLogoIcon className="size-full" />
                                 </div>
-
-                                {/*
-                                 * Nome da aplicação:
-                                 * fica visível no modo expandido e desaparece
-                                 * somente quando o sidebar estiver recolhido.
-                                 */}
-                                <div className="ml-1 min-w-0 flex-1 text-left text-sm group-data-[collapsible=icon]:hidden">
-                                    <span className="mb-0.5 block truncate leading-tight font-semibold">
+                                <div className="min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+                                    <span className="block truncate text-sm font-bold tracking-tight">
                                         {name}
+                                    </span>
+                                    <span className="text-muted-foreground block truncate text-[11px]">
+                                        Gestão de Documentos
                                     </span>
                                 </div>
                             </Link>
@@ -143,15 +63,43 @@ export function AppSidebar() {
                 </SidebarMenu>
             </SidebarHeader>
 
-            <SidebarContent>
-                <NavMain items={itensVisiveis} />
+            <SidebarContent className="gap-1">
+                <NavMain groups={grupos} />
+
+                <SidebarSeparator className="mx-3 my-2 group-data-[collapsible=icon]:hidden" />
+
+                <SidebarGroup className="mt-auto py-1 group-data-[collapsible=icon]:hidden">
+                    <SidebarGroupLabel className="text-muted-foreground/80 text-[11px] font-semibold tracking-wider uppercase">
+                        Área pública
+                    </SidebarGroupLabel>
+                    <SidebarGroupContent>
+                        <SidebarMenu className="gap-0.5">
+                            {linksPublicos.slice(0, 3).map((item) => (
+                                <SidebarMenuItem key={item.title}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        size="sm"
+                                        className="text-muted-foreground hover:text-foreground"
+                                    >
+                                        <a
+                                            href={toUrl(item.href)}
+                                            target="_blank"
+                                            rel="noopener"
+                                        >
+                                            {item.icon && <item.icon />}
+                                            <span>{item.title}</span>
+                                            <ExternalLink
+                                                aria-label="(abre em nova aba)"
+                                                className="ml-auto size-3 opacity-50"
+                                            />
+                                        </a>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
+                        </SidebarMenu>
+                    </SidebarGroupContent>
+                </SidebarGroup>
             </SidebarContent>
-
-            <SidebarFooter>
-                <NavFooter items={footerNavItems} className="mt-auto" />
-
-                <NavUser />
-            </SidebarFooter>
         </Sidebar>
     );
 }

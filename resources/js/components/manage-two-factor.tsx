@@ -1,9 +1,9 @@
 import { Form } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import Heading from '@/components/heading';
 import TwoFactorRecoveryCodes from '@/components/two-factor-recovery-codes';
 import TwoFactorSetupModal from '@/components/two-factor-setup-modal';
+import { StatusPill } from '@/components/sis/status-pill';
 import { Button } from '@/components/ui/button';
 import { useTwoFactorAuth } from '@/hooks/use-two-factor-auth';
 import { disable, enable } from '@/routes/two-factor';
@@ -45,29 +45,46 @@ export default function ManageTwoFactor(props: Props) {
     }
 
     return (
-        <div className="space-y-6">
-            <Heading
-                variant="small"
-                title="Two-factor authentication"
-                description="Manage your two-factor authentication settings"
-            />
+        <section className="bg-card space-y-5 rounded-2xl border p-5 shadow-sm sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                    <span className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-lg">
+                        <ShieldCheck className="size-4.5" aria-hidden />
+                    </span>
+                    <div>
+                        <h2 className="font-semibold">
+                            Autenticação em dois fatores (2FA)
+                        </h2>
+                        <p className="text-muted-foreground text-sm">
+                            Uma camada extra de proteção no login.
+                        </p>
+                    </div>
+                </div>
+                <StatusPill
+                    tom={twoFactorEnabled ? 'success' : 'neutral'}
+                    size="sm"
+                >
+                    {twoFactorEnabled ? 'Ativada' : 'Desativada'}
+                </StatusPill>
+            </div>
             {twoFactorEnabled ? (
                 <div className="flex flex-col items-start justify-start space-y-4">
                     <p className="text-muted-foreground text-sm">
-                        You will be prompted for a secure, random pin during
-                        login, which you can retrieve from the TOTP-supported
-                        application on your phone.
+                        No login, será pedido um código de 6 dígitos gerado pelo
+                        aplicativo autenticador do seu celular (Google
+                        Authenticator, Microsoft Authenticator, Authy…).
                     </p>
 
                     <div className="relative inline">
                         <Form {...disable.form()}>
                             {({ processing }) => (
                                 <Button
-                                    variant="destructive"
+                                    variant="outline"
                                     type="submit"
-                                    disabled={processing}
+                                    loading={processing}
+                                    className="text-destructive hover:text-destructive"
                                 >
-                                    Disable 2FA
+                                    Desativar 2FA
                                 </Button>
                             )}
                         </Form>
@@ -82,17 +99,16 @@ export default function ManageTwoFactor(props: Props) {
             ) : (
                 <div className="flex flex-col items-start justify-start space-y-4">
                     <p className="text-muted-foreground text-sm">
-                        When you enable two-factor authentication, you will be
-                        prompted for a secure pin during login. This pin can be
-                        retrieved from a TOTP-supported application on your
-                        phone.
+                        Ao ativar, além da senha será pedido um código gerado
+                        por um aplicativo autenticador no seu celular.
+                        Recomendado para todos os perfis com acesso ao acervo.
                     </p>
 
                     <div>
                         {hasSetupData ? (
                             <Button onClick={() => setShowSetupModal(true)}>
                                 <ShieldCheck />
-                                Continue setup
+                                Continuar configuração
                             </Button>
                         ) : (
                             <Form
@@ -100,8 +116,9 @@ export default function ManageTwoFactor(props: Props) {
                                 onSuccess={() => setShowSetupModal(true)}
                             >
                                 {({ processing }) => (
-                                    <Button type="submit" disabled={processing}>
-                                        Enable 2FA
+                                    <Button type="submit" loading={processing}>
+                                        <ShieldCheck />
+                                        Ativar 2FA
                                     </Button>
                                 )}
                             </Form>
@@ -121,6 +138,6 @@ export default function ManageTwoFactor(props: Props) {
                 fetchSetupData={fetchSetupData}
                 errors={errors}
             />
-        </div>
+        </section>
     );
 }

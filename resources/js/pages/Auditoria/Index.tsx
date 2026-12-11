@@ -1,37 +1,31 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import {
     Activity,
-    Calendar,
     Download,
     Eye,
     FilePlus2,
     FileSearch,
+    Globe,
     History,
-    Search,
+    Monitor,
     ShieldCheck,
     User as UserIcon,
     X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import AppLayout from '@/layouts/app-layout';
-import { Badge } from '@/components/ui/badge';
+import { useState } from 'react';
+import {
+    AdvancedFilters,
+    type ChipFiltro,
+} from '@/components/sis/advanced-filters';
+import { DataTable, type Coluna } from '@/components/sis/data-table';
+import { EmptyState } from '@/components/sis/empty-state';
+import { Field } from '@/components/sis/form';
+import { Page, PageHeader } from '@/components/sis/page';
+import type { Paginado } from '@/components/sis/pagination';
+import { StatCard, StatGrid } from '@/components/sis/stat-card';
+import { StatusPill } from '@/components/sis/status-pill';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -40,18 +34,28 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
+    Sheet,
+    SheetContent,
+    SheetDescription,
+    SheetHeader,
+    SheetTitle,
+} from '@/components/ui/sheet';
+import { useInertiaFilters } from '@/hooks/use-inertia-filters';
+import { useNavigationLoading } from '@/hooks/use-navigation-loading';
+import AppLayout from '@/layouts/app-layout';
+import {
+    formatarData,
+    formatarDataHora,
+    formatarNumero,
+    formatarTempoRelativo,
+} from '@/lib/format';
+import { acaoAuditoria, opcoesDe, resolverStatus } from '@/lib/status';
 import type { BreadcrumbItem } from '@/types';
 
 interface Registro {
     id: number;
     acao: string;
+    origem?: string | null;
     detalhes: Record<string, unknown> | null;
     ip_origem: string | null;
     user_agent: string | null;
@@ -60,668 +64,477 @@ interface Registro {
     usuario: { id: number; name: string; email: string } | null;
 }
 
-interface Usuario {
-    id: number;
-    name: string;
-}
-
-interface Filtros {
+type Filtros = {
     busca?: string;
     acao?: string;
     usuario_id?: string;
     data_inicio?: string;
     data_fim?: string;
     ordem?: string;
-}
+};
 
 interface Props {
-    registros: {
-        data: Registro[];
-        current_page: number;
-        last_page: number;
-        per_page: number;
-        total: number;
-        links: Array<{ url: string | null; label: string; active: boolean }>;
-    };
+    registros: Paginado<Registro>;
     acoes: Record<string, number>;
-    usuarios: Usuario[];
+    usuarios: Array<{ id: number; name: string }>;
     totalGeral: number;
     filtros: Filtros;
 }
 
 const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Auditoria',
-        href: '/auditoria',
-    },
+    { title: 'Auditoria', href: '/auditoria' },
 ];
-
-const acoesDisponiveis = [
-    'CRIOU',
-    'VISUALIZOU',
-    'BAIXOU',
-    'VERIFICOU',
-    'ASSINOU',
-    'REVOGOU',
-    'ELIMINOU',
-];
-
-const acaoColors: Record<string, string> = {
-    CRIOU: 'bg-blue-100 text-blue-800',
-    VISUALIZOU: 'bg-purple-100 text-purple-800',
-    BAIXOU: 'bg-green-100 text-green-800',
-    VERIFICOU: 'bg-amber-100 text-amber-800',
-    ASSINOU: 'bg-emerald-100 text-emerald-800',
-    REVOGOU: 'bg-gray-100 text-gray-700',
-    ELIMINOU: 'bg-red-100 text-red-800',
-};
+const TODOS = '__todos';
 
 export default function Index({
     registros,
     acoes,
     usuarios,
     totalGeral,
-    filtros,
+    filtros: iniciais,
 }: Props) {
-    const [busca, setBusca] = useState(filtros.busca || '');
-    const [acao, setAcao] = useState(filtros.acao || 'todas');
-    const [usuarioId, setUsuarioId] = useState(filtros.usuario_id || 'todos');
-    const [dataInicio, setDataInicio] = useState(filtros.data_inicio || '');
-    const [dataFim, setDataFim] = useState(filtros.data_fim || '');
-    const [ordem, setOrdem] = useState(filtros.ordem || 'desc');
-    const [mostrarFiltros, setMostrarFiltros] = useState(false);
     const [detalhe, setDetalhe] = useState<Registro | null>(null);
+    const carregando = useNavigationLoading();
 
-    const aplicarFiltros = useCallback(
-        (overrides = {}) => {
-            const params = {
-                busca: busca || undefined,
-                acao: acao !== 'todas' ? acao : undefined,
-                usuario_id: usuarioId !== 'todos' ? usuarioId : undefined,
-                data_inicio: dataInicio || undefined,
-                data_fim: dataFim || undefined,
-                ordem,
-                ...overrides,
-            };
+    const filtros = useInertiaFilters<Filtros>({
+        url: '/auditoria',
+        initial: iniciais,
+        debounceKeys: ['busca'],
+        ignoreForCount: ['ordem'],
+    });
+    const v = filtros.values;
+    const nomeUsuario = usuarios.find(
+        (u) => String(u.id) === v.usuario_id,
+    )?.name;
 
-            router.get('/auditoria', params, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
+    const chips = [
+        v.usuario_id && {
+            key: 'usuario',
+            label: `Usuário: ${nomeUsuario ?? v.usuario_id}`,
+            onRemove: () => filtros.set('usuario_id', undefined),
         },
-        [busca, acao, usuarioId, dataInicio, dataFim, ordem],
-    );
+        v.data_inicio && {
+            key: 'inicio',
+            label: `A partir de ${formatarData(v.data_inicio)}`,
+            onRemove: () => filtros.set('data_inicio', undefined),
+        },
+        v.data_fim && {
+            key: 'fim',
+            label: `Até ${formatarData(v.data_fim)}`,
+            onRemove: () => filtros.set('data_fim', undefined),
+        },
+    ].filter(Boolean) as ChipFiltro[];
 
-    // Debounce da busca (500ms)
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            if (busca !== filtros.busca) {
-                aplicarFiltros({ busca: busca || undefined });
-            }
-        }, 500);
-
-        return () => clearTimeout(timer);
-    }, [busca]);
-
-    const limparFiltros = () => {
-        setBusca('');
-        setAcao('todas');
-        setUsuarioId('todos');
-        setDataInicio('');
-        setDataFim('');
-        setOrdem('desc');
-        router.get('/auditoria', {}, { preserveState: false, replace: true });
-    };
-
-    const filtrosAtivos = [
-        busca,
-        acao !== 'todas' ? acao : '',
-        usuarioId !== 'todos' ? usuarioId : '',
-        dataInicio,
-        dataFim,
-    ].filter(Boolean).length;
-
-    const formatarData = (data: string) => {
-        return new Date(data).toLocaleDateString('pt-BR', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-        });
-    };
+    const colunas: Coluna<Registro>[] = [
+        {
+            key: 'created_at',
+            header: 'Quando',
+            sortable: true,
+            cell: (r) => (
+                <div className="whitespace-nowrap">
+                    <div className="text-sm font-medium tabular-nums">
+                        {formatarDataHora(r.created_at)}
+                    </div>
+                    <div className="text-muted-foreground text-xs">
+                        {formatarTempoRelativo(r.created_at)}
+                    </div>
+                </div>
+            ),
+        },
+        {
+            key: 'acao',
+            header: 'Ação',
+            cell: (r) => <StatusPill grupo={acaoAuditoria} valor={r.acao} />,
+        },
+        {
+            key: 'documento',
+            header: 'Documento',
+            primary: true,
+            className: 'max-w-xs',
+            cell: (r) =>
+                r.documento ? (
+                    <Link
+                        href={`/documentos/${r.documento.id}`}
+                        className="hover:text-primary focus-visible:ring-ring/40 line-clamp-1 rounded font-medium transition-colors outline-none focus-visible:ring-2"
+                    >
+                        {r.documento.titulo}
+                    </Link>
+                ) : (
+                    <span className="text-muted-foreground">Sem documento</span>
+                ),
+        },
+        {
+            key: 'usuario',
+            header: 'Usuário',
+            cell: (r) => (
+                <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                        aria-hidden
+                        className="bg-muted text-muted-foreground hidden size-8 shrink-0 items-center justify-center rounded-full lg:flex"
+                    >
+                        {r.usuario ? (
+                            <UserIcon className="size-4" />
+                        ) : (
+                            <Globe className="size-4" />
+                        )}
+                    </span>
+                    <div className="min-w-0">
+                        <div className="truncate text-sm font-medium">
+                            {r.usuario?.name ??
+                                (r.origem === 'LAI'
+                                    ? 'Visitante (Portal LAI)'
+                                    : 'Sistema')}
+                        </div>
+                        {r.usuario?.email && (
+                            <div className="text-muted-foreground truncate text-xs">
+                                {r.usuario.email}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            ),
+        },
+        {
+            key: 'ip',
+            header: 'IP de origem',
+            hideOnTablet: true,
+            hideOnMobile: true,
+            cell: (r) => (
+                <span className="text-muted-foreground font-mono text-xs">
+                    {r.ip_origem ?? '—'}
+                </span>
+            ),
+        },
+    ];
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
             <Head title="Auditoria" />
 
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
-                {/* Header */}
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">
-                        🛡️ Trilha de Auditoria
-                    </h1>
-                    <p className="text-muted-foreground">
-                        Histórico imutável de ações realizadas sobre os
-                        documentos
-                    </p>
-                </div>
+            <Page>
+                <PageHeader
+                    icon={History}
+                    title="Trilha de auditoria"
+                    description="Histórico imutável de tudo o que foi feito com o acervo: quem, quando, de onde e o quê."
+                >
+                    <StatusPill tom="success" icone={ShieldCheck}>
+                        Registros imutáveis
+                    </StatusPill>
+                </PageHeader>
 
-                {/* Cards de Estatísticas */}
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Total de Registros
-                            </CardTitle>
-                            <Activity className="text-muted-foreground h-4 w-4" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold">
-                                {totalGeral}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Eventos registrados
-                            </p>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Criações
-                            </CardTitle>
-                            <FilePlus2 className="h-4 w-4 text-blue-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-blue-600">
-                                {acoes.CRIOU || 0}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Documentos digitalizados
-                            </p>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Visualizações
-                            </CardTitle>
-                            <Eye className="h-4 w-4 text-purple-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-purple-600">
-                                {acoes.VISUALIZOU || 0}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Acessos aos documentos
-                            </p>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Downloads
-                            </CardTitle>
-                            <Download className="h-4 w-4 text-green-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-green-600">
-                                {acoes.BAIXOU || 0}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Arquivos baixados
-                            </p>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                {/* Filtros */}
-                <Card>
-                    <CardHeader>
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <CardTitle className="text-base">
-                                    Filtros
-                                </CardTitle>
-                                <CardDescription>
-                                    {filtrosAtivos > 0
-                                        ? `${filtrosAtivos} filtro(s) ativo(s)`
-                                        : 'Nenhum filtro aplicado'}
-                                </CardDescription>
-                            </div>
-                            <div className="flex gap-2">
-                                {filtrosAtivos > 0 && (
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={limparFiltros}
-                                    >
-                                        <X className="mr-2 h-4 w-4" />
-                                        Limpar
-                                    </Button>
-                                )}
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                        setMostrarFiltros(!mostrarFiltros)
-                                    }
-                                >
-                                    <Search className="mr-2 h-4 w-4" />
-                                    {mostrarFiltros ? 'Ocultar' : 'Mostrar'}
-                                </Button>
-                            </div>
-                        </div>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        {/* Busca sempre visível */}
-                        <div className="relative">
-                            <Search className="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
-                            <Input
-                                placeholder="Buscar por documento, usuário ou IP..."
-                                value={busca}
-                                onChange={(e) => setBusca(e.target.value)}
-                                className="pl-10"
-                            />
-                        </div>
-
-                        {/* Filtros avançados */}
-                        {mostrarFiltros && (
-                            <>
-                                <div className="grid gap-4 md:grid-cols-3">
-                                    {/* Ação */}
-                                    <div className="grid gap-2">
-                                        <Label>Ação</Label>
-                                        <Select
-                                            value={acao}
-                                            onValueChange={(value) => {
-                                                setAcao(value);
-                                                aplicarFiltros({
-                                                    acao:
-                                                        value !== 'todas'
-                                                            ? value
-                                                            : undefined,
-                                                });
-                                            }}
-                                        >
-                                            <SelectTrigger>
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="todas">
-                                                    Todas
-                                                </SelectItem>
-                                                {acoesDisponiveis.map(
-                                                    (opcao) => (
-                                                        <SelectItem
-                                                            key={opcao}
-                                                            value={opcao}
-                                                        >
-                                                            {opcao}
-                                                        </SelectItem>
-                                                    ),
-                                                )}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-
-                                    {/* Usuário */}
-                                    <div className="grid gap-2">
-                                        <Label>Usuário</Label>
-                                        <Select
-                                            value={usuarioId}
-                                            onValueChange={(value) => {
-                                                setUsuarioId(value);
-                                                aplicarFiltros({
-                                                    usuario_id:
-                                                        value !== 'todos'
-                                                            ? value
-                                                            : undefined,
-                                                });
-                                            }}
-                                        >
-                                            <SelectTrigger>
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="todos">
-                                                    Todos
-                                                </SelectItem>
-                                                {usuarios.map((usuario) => (
-                                                    <SelectItem
-                                                        key={usuario.id}
-                                                        value={String(
-                                                            usuario.id,
-                                                        )}
-                                                    >
-                                                        {usuario.name}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-
-                                    {/* Ordenação */}
-                                    <div className="grid gap-2">
-                                        <Label>Ordenar por</Label>
-                                        <Select
-                                            value={ordem}
-                                            onValueChange={(value) => {
-                                                setOrdem(value);
-                                                aplicarFiltros({
-                                                    ordem: value,
-                                                });
-                                            }}
-                                        >
-                                            <SelectTrigger>
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="desc">
-                                                    Mais recentes
-                                                </SelectItem>
-                                                <SelectItem value="asc">
-                                                    Mais antigos
-                                                </SelectItem>
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                </div>
-
-                                {/* Datas */}
-                                <div className="grid gap-4 md:grid-cols-2">
-                                    <div className="grid gap-2">
-                                        <Label>Data Inicial</Label>
-                                        <div className="relative">
-                                            <Calendar className="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
-                                            <Input
-                                                type="date"
-                                                value={dataInicio}
-                                                onChange={(e) => {
-                                                    setDataInicio(
-                                                        e.target.value,
-                                                    );
-                                                    aplicarFiltros({
-                                                        data_inicio:
-                                                            e.target.value ||
-                                                            undefined,
-                                                    });
-                                                }}
-                                                className="pl-10"
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label>Data Final</Label>
-                                        <div className="relative">
-                                            <Calendar className="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
-                                            <Input
-                                                type="date"
-                                                value={dataFim}
-                                                onChange={(e) => {
-                                                    setDataFim(e.target.value);
-                                                    aplicarFiltros({
-                                                        data_fim:
-                                                            e.target.value ||
-                                                            undefined,
-                                                    });
-                                                }}
-                                                className="pl-10"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </>
+                <StatGrid>
+                    <StatCard
+                        label="Eventos registrados"
+                        value={formatarNumero(totalGeral)}
+                        icon={Activity}
+                        tone="primary"
+                    />
+                    <StatCard
+                        label="Documentos criados"
+                        value={formatarNumero(acoes.CRIOU ?? 0)}
+                        icon={FilePlus2}
+                        tone="info"
+                    />
+                    <StatCard
+                        label="Acessos (ver e baixar)"
+                        value={formatarNumero(
+                            (acoes.VISUALIZOU ?? 0) + (acoes.BAIXOU ?? 0),
                         )}
-                    </CardContent>
-                </Card>
+                        icon={Eye}
+                        tone="violet"
+                        hint={
+                            <>
+                                <Download className="size-3" aria-hidden />{' '}
+                                {formatarNumero(acoes.BAIXOU ?? 0)} downloads
+                            </>
+                        }
+                    />
+                    <StatCard
+                        label="Verificações de integridade"
+                        value={formatarNumero(
+                            (acoes.VERIFICOU ?? 0) + (acoes.PERIODICA ?? 0),
+                        )}
+                        icon={ShieldCheck}
+                        tone="success"
+                    />
+                </StatGrid>
 
-                {/* Tabela */}
-                <Card>
-                    <CardContent className="pt-6">
-                        {registros.data.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center py-12 text-center">
-                                <History className="text-muted-foreground mb-4 h-12 w-12" />
-                                <h3 className="mb-2 text-lg font-semibold">
-                                    {filtrosAtivos > 0
-                                        ? 'Nenhum registro encontrado com esses filtros'
-                                        : 'Nenhum registro de auditoria'}
-                                </h3>
-                                <p className="text-muted-foreground mb-4">
-                                    {filtrosAtivos > 0
-                                        ? 'Tente ajustar ou limpar os filtros'
-                                        : 'As ações sobre os documentos aparecerão aqui'}
-                                </p>
-                                {filtrosAtivos > 0 && (
+                <AdvancedFilters
+                    search={{
+                        value: v.busca ?? '',
+                        onChange: (valor) =>
+                            filtros.set('busca', valor || undefined),
+                        placeholder:
+                            'Buscar por documento, usuário, e-mail ou IP…',
+                        label: 'Buscar na auditoria',
+                    }}
+                    quick={{
+                        label: 'Filtrar por ação',
+                        allLabel: 'Todas',
+                        value: v.acao,
+                        onChange: (valor) => filtros.set('acao', valor),
+                        options: opcoesDe(acaoAuditoria)
+                            .filter(
+                                (o) =>
+                                    (acoes[o.valor] ?? 0) > 0 ||
+                                    v.acao === o.valor,
+                            )
+                            .map((o) => ({
+                                ...o,
+                                tom: acaoAuditoria[o.valor].tom,
+                                total: acoes[o.valor] ?? 0,
+                            })),
+                    }}
+                    chips={chips}
+                    activeCount={filtros.activeCount}
+                    onClear={filtros.clear}
+                    saved={{
+                        storageKey: 'auditoria',
+                        current: v,
+                        onApply: filtros.replace,
+                    }}
+                    panel={{
+                        values: v,
+                        onApply: filtros.setMany,
+                        render: (rascunho, alterar) => (
+                            <>
+                                <Field label="Usuário">
+                                    <Select
+                                        value={rascunho.usuario_id ?? TODOS}
+                                        onValueChange={(valor) =>
+                                            alterar(
+                                                'usuario_id',
+                                                valor === TODOS
+                                                    ? undefined
+                                                    : valor,
+                                            )
+                                        }
+                                    >
+                                        <SelectTrigger className="w-full">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value={TODOS}>
+                                                Todos os usuários
+                                            </SelectItem>
+                                            {usuarios.map((u) => (
+                                                <SelectItem
+                                                    key={u.id}
+                                                    value={String(u.id)}
+                                                >
+                                                    {u.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </Field>
+                                <fieldset className="space-y-3">
+                                    <legend className="text-sm font-medium">
+                                        Período
+                                    </legend>
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <Field label="De">
+                                            <Input
+                                                type="date"
+                                                value={
+                                                    rascunho.data_inicio ?? ''
+                                                }
+                                                max={rascunho.data_fim}
+                                                onChange={(e) =>
+                                                    alterar(
+                                                        'data_inicio',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            />
+                                        </Field>
+                                        <Field label="Até">
+                                            <Input
+                                                type="date"
+                                                value={rascunho.data_fim ?? ''}
+                                                min={rascunho.data_inicio}
+                                                onChange={(e) =>
+                                                    alterar(
+                                                        'data_fim',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            />
+                                        </Field>
+                                    </div>
+                                </fieldset>
+                            </>
+                        ),
+                    }}
+                />
+
+                <DataTable
+                    caption="Registros da trilha de auditoria"
+                    data={registros}
+                    columns={colunas}
+                    getRowId={(r) => r.id}
+                    loading={carregando}
+                    itemLabel="registros"
+                    sort={{
+                        campo: 'created_at',
+                        direcao: (v.ordem as 'asc' | 'desc') ?? 'desc',
+                    }}
+                    onSortChange={(_, direcao) => filtros.set('ordem', direcao)}
+                    rowActions={(r) => [
+                        {
+                            label: 'Ver detalhes do registro',
+                            icon: FileSearch,
+                            onSelect: () => setDetalhe(r),
+                        },
+                        {
+                            label: 'Abrir documento',
+                            icon: Eye,
+                            href: r.documento
+                                ? `/documentos/${r.documento.id}`
+                                : undefined,
+                            hidden: !r.documento,
+                        },
+                    ]}
+                    empty={
+                        <EmptyState
+                            icon={FileSearch}
+                            title={
+                                filtros.activeCount > 0
+                                    ? 'Nenhum registro encontrado'
+                                    : 'Nenhuma ação registrada ainda'
+                            }
+                            description={
+                                filtros.activeCount > 0
+                                    ? 'Tente outro período, ação ou usuário.'
+                                    : 'As ações sobre documentos aparecerão aqui automaticamente.'
+                            }
+                            action={
+                                filtros.activeCount > 0 && (
                                     <Button
                                         variant="outline"
-                                        onClick={limparFiltros}
+                                        onClick={filtros.clear}
                                     >
-                                        <X className="mr-2 h-4 w-4" />
+                                        <X />
                                         Limpar filtros
                                     </Button>
-                                )}
-                            </div>
-                        ) : (
-                            <>
-                                <div className="rounded-md border">
-                                    <Table>
-                                        <TableHeader>
-                                            <TableRow>
-                                                <TableHead>Data/Hora</TableHead>
-                                                <TableHead>Ação</TableHead>
-                                                <TableHead>Documento</TableHead>
-                                                <TableHead>Usuário</TableHead>
-                                                <TableHead>IP</TableHead>
-                                                <TableHead className="text-right">
-                                                    Detalhes
-                                                </TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {registros.data.map((registro) => (
-                                                <TableRow key={registro.id}>
-                                                    <TableCell className="whitespace-nowrap">
-                                                        {formatarData(
-                                                            registro.created_at,
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <Badge
-                                                            className={
-                                                                acaoColors[
-                                                                    registro
-                                                                        .acao
-                                                                ] ||
-                                                                'bg-gray-100 text-gray-800'
-                                                            }
-                                                        >
-                                                            {registro.acao}
-                                                        </Badge>
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        {registro.documento ? (
-                                                            <Link
-                                                                href={`/documentos/${registro.documento.id}`}
-                                                                className="font-medium hover:underline"
-                                                            >
-                                                                {
-                                                                    registro
-                                                                        .documento
-                                                                        .titulo
-                                                                }
-                                                            </Link>
-                                                        ) : (
-                                                            <span className="text-muted-foreground">
-                                                                —
-                                                            </span>
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <div className="flex items-center gap-2">
-                                                            <UserIcon className="text-muted-foreground h-4 w-4" />
-                                                            <div className="min-w-0">
-                                                                <div className="truncate font-medium">
-                                                                    {registro
-                                                                        .usuario
-                                                                        ?.name ||
-                                                                        'Sistema'}
-                                                                </div>
-                                                                {registro
-                                                                    .usuario
-                                                                    ?.email && (
-                                                                    <div className="text-muted-foreground truncate text-xs">
-                                                                        {
-                                                                            registro
-                                                                                .usuario
-                                                                                .email
-                                                                        }
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    </TableCell>
-                                                    <TableCell className="font-mono text-xs">
-                                                        {registro.ip_origem ||
-                                                            '—'}
-                                                    </TableCell>
-                                                    <TableCell className="text-right">
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            onClick={() =>
-                                                                setDetalhe(
-                                                                    registro,
-                                                                )
-                                                            }
-                                                        >
-                                                            <FileSearch className="h-4 w-4" />
-                                                        </Button>
-                                                    </TableCell>
-                                                </TableRow>
-                                            ))}
-                                        </TableBody>
-                                    </Table>
-                                </div>
-
-                                {/* Paginação */}
-                                {registros.last_page > 1 && (
-                                    <div className="mt-4 flex items-center justify-between">
-                                        <div className="text-muted-foreground text-sm">
-                                            Mostrando {registros.data.length} de{' '}
-                                            {registros.total} registros
-                                        </div>
-                                        <div className="flex gap-1">
-                                            {registros.links.map(
-                                                (link, index) => (
-                                                    <Link
-                                                        key={index}
-                                                        href={link.url || '#'}
-                                                        className={`rounded border px-3 py-1 text-sm ${
-                                                            link.active
-                                                                ? 'bg-primary text-primary-foreground'
-                                                                : 'hover:bg-accent'
-                                                        } ${!link.url ? 'pointer-events-none opacity-50' : ''}`}
-                                                        dangerouslySetInnerHTML={{
-                                                            __html: link.label,
-                                                        }}
-                                                    />
-                                                ),
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-                            </>
-                        )}
-                    </CardContent>
-                </Card>
-            </div>
-
-            {/* Dialog de detalhes */}
-            <Dialog
-                open={detalhe !== null}
-                onOpenChange={(aberto) => {
-                    if (!aberto) {
-                        setDetalhe(null);
+                                )
+                            }
+                        />
                     }
-                }}
+                />
+            </Page>
+
+            <Sheet
+                open={detalhe !== null}
+                onOpenChange={(aberto) => !aberto && setDetalhe(null)}
             >
-                <DialogContent className="sm:max-w-2xl">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2">
-                            <ShieldCheck className="h-5 w-5" />
-                            Detalhes do registro
-                        </DialogTitle>
-                        <DialogDescription>
-                            {detalhe
-                                ? `${detalhe.acao} em ${formatarData(detalhe.created_at)}`
-                                : ''}
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    {detalhe && (
-                        <div className="space-y-4 text-sm">
-                            <div className="grid gap-1">
-                                <span className="text-muted-foreground text-xs uppercase">
-                                    Documento
-                                </span>
-                                <span className="font-medium">
-                                    {detalhe.documento?.titulo || '—'}
-                                </span>
-                            </div>
-
-                            <div className="grid gap-1">
-                                <span className="text-muted-foreground text-xs uppercase">
-                                    Usuário
-                                </span>
-                                <span className="font-medium">
-                                    {detalhe.usuario?.name || 'Sistema'}
-                                    {detalhe.usuario?.email
-                                        ? ` (${detalhe.usuario.email})`
-                                        : ''}
-                                </span>
-                            </div>
-
-                            <div className="grid gap-1">
-                                <span className="text-muted-foreground text-xs uppercase">
-                                    IP de origem
-                                </span>
-                                <span className="font-mono">
-                                    {detalhe.ip_origem || '—'}
-                                </span>
-                            </div>
-
-                            <div className="grid gap-1">
-                                <span className="text-muted-foreground text-xs uppercase">
-                                    Navegador (user agent)
-                                </span>
-                                <span className="font-mono text-xs break-all">
-                                    {detalhe.user_agent || '—'}
-                                </span>
-                            </div>
-
-                            <div className="grid gap-1">
-                                <span className="text-muted-foreground text-xs uppercase">
-                                    Detalhes adicionais
-                                </span>
-                                <pre className="bg-muted max-h-64 overflow-auto rounded-md p-3 text-xs">
-                                    {detalhe.detalhes
-                                        ? JSON.stringify(
-                                              detalhe.detalhes,
-                                              null,
-                                              2,
-                                          )
-                                        : 'Sem detalhes adicionais'}
-                                </pre>
-                            </div>
-                        </div>
-                    )}
-                </DialogContent>
-            </Dialog>
+                <SheetContent className="w-full gap-0 overflow-y-auto p-0 sm:max-w-lg">
+                    {detalhe && <DetalheRegistro registro={detalhe} />}
+                </SheetContent>
+            </Sheet>
         </AppLayout>
+    );
+}
+
+function DetalheRegistro({ registro }: { registro: Registro }) {
+    const acao = resolverStatus(acaoAuditoria, registro.acao);
+    const linhas: Array<{
+        rotulo: string;
+        valor: React.ReactNode;
+        mono?: boolean;
+    }> = [
+        {
+            rotulo: 'Documento',
+            valor: registro.documento ? (
+                <Link
+                    href={`/documentos/${registro.documento.id}`}
+                    className="text-primary hover:underline"
+                >
+                    {registro.documento.titulo}
+                </Link>
+            ) : (
+                '—'
+            ),
+        },
+        {
+            rotulo: 'Usuário',
+            valor: registro.usuario
+                ? `${registro.usuario.name} (${registro.usuario.email})`
+                : 'Sistema / visitante',
+        },
+        { rotulo: 'Origem', valor: registro.origem ?? 'APP' },
+        {
+            rotulo: 'IP de origem',
+            valor: registro.ip_origem ?? '—',
+            mono: true,
+        },
+    ];
+
+    return (
+        <>
+            <SheetHeader className="border-b p-6">
+                <StatusPill
+                    grupo={acaoAuditoria}
+                    valor={registro.acao}
+                    className="mb-2"
+                />
+                <SheetTitle className="text-lg">
+                    Registro #{registro.id}
+                </SheetTitle>
+                <SheetDescription>
+                    {acao.rotulo} em {formatarDataHora(registro.created_at)} ·{' '}
+                    {formatarTempoRelativo(registro.created_at)}
+                </SheetDescription>
+            </SheetHeader>
+
+            <div className="space-y-6 p-6">
+                <dl className="divide-border/60 divide-y rounded-xl border">
+                    {linhas.map((linha) => (
+                        <div
+                            key={linha.rotulo}
+                            className="grid grid-cols-3 gap-3 px-4 py-3 text-sm"
+                        >
+                            <dt className="text-muted-foreground">
+                                {linha.rotulo}
+                            </dt>
+                            <dd
+                                className={`col-span-2 break-words ${linha.mono ? 'font-mono text-xs' : 'font-medium'}`}
+                            >
+                                {linha.valor}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+
+                <section className="space-y-2">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                        <Monitor
+                            className="text-muted-foreground size-4"
+                            aria-hidden
+                        />
+                        Navegador (user agent)
+                    </h3>
+                    <p className="bg-muted/60 text-muted-foreground rounded-xl p-3 font-mono text-xs break-all">
+                        {registro.user_agent ?? '—'}
+                    </p>
+                </section>
+
+                <section className="space-y-2">
+                    <h3 className="text-sm font-semibold">
+                        Detalhes adicionais
+                    </h3>
+                    {registro.detalhes &&
+                    Object.keys(registro.detalhes).length > 0 ? (
+                        <pre className="bg-muted/60 max-h-80 overflow-auto rounded-xl p-4 font-mono text-xs leading-relaxed">
+                            {JSON.stringify(registro.detalhes, null, 2)}
+                        </pre>
+                    ) : (
+                        <p className="text-muted-foreground text-sm">
+                            Sem detalhes adicionais.
+                        </p>
+                    )}
+                </section>
+            </div>
+        </>
     );
 }

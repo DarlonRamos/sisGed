@@ -1,37 +1,35 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
     Calendar,
     Check,
     Copy,
     Download,
+    FileSearch,
     FileText,
-    Filter,
     Globe,
     HardDrive,
-    Search,
+    Hash,
+    SearchCheck,
     ShieldCheck,
-    X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import LaiLayout from '@/layouts/lai-layout';
-import { Badge } from '@/components/ui/badge';
+import { useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
+import { AdvancedFilters } from '@/components/sis/advanced-filters';
+import { EmptyState } from '@/components/sis/empty-state';
+import { Field } from '@/components/sis/form';
+import { Pagination, type Paginado } from '@/components/sis/pagination';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useInertiaFilters } from '@/hooks/use-inertia-filters';
+import { useNavigationLoading } from '@/hooks/use-navigation-loading';
+import LaiLayout from '@/layouts/lai-layout';
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
+    abreviarHash,
+    formatarData,
+    formatarTamanho,
+    pluralizar,
+} from '@/lib/format';
 
 interface DocumentoPublico {
     id: number;
@@ -49,346 +47,376 @@ interface DocumentoPublico {
     publicado_em: string | null;
 }
 
-interface Filtros {
-    busca?: string;
-    tipo_documental?: string;
-}
+type Filtros = { busca?: string; tipo_documental?: string };
 
 interface Props {
-    documentos: {
-        data: DocumentoPublico[];
-        current_page: number;
-        last_page: number;
-        per_page: number;
-        total: number;
-        links: Array<{ url: string | null; label: string; active: boolean }>;
-    };
+    documentos: Paginado<DocumentoPublico>;
     tiposDocumentais: string[];
     filtros: Filtros;
 }
+
+const HASH_VALIDO = /^[a-f0-9]{64}$/i;
 
 export default function Index({
     documentos,
     tiposDocumentais,
     filtros,
 }: Props) {
-    const [busca, setBusca] = useState(filtros.busca || '');
-    const [tipoDocumental, setTipoDocumental] = useState(
-        filtros.tipo_documental || 'todos',
+    const carregando = useNavigationLoading();
+    const filtrosLista = useInertiaFilters<Filtros>({
+        url: '/lai',
+        initial: filtros,
+        debounceKeys: ['busca'],
+    });
+    const { values, set, clear, activeCount } = filtrosLista;
+
+    return (
+        <LaiLayout>
+            <Head title="Consulta pública de documentos" />
+
+            {/* ---------- Hero ---------- */}
+            <section className="relative overflow-hidden border-b">
+                <div
+                    className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)] opacity-60"
+                    aria-hidden
+                />
+                <div
+                    className="pointer-events-none absolute -top-24 left-1/2 size-[36rem] -translate-x-1/2 rounded-full bg-indigo-500/10 blur-3xl"
+                    aria-hidden
+                />
+                <div className="animate-in-up relative mx-auto max-w-6xl px-4 py-12 text-center sm:py-16">
+                    <span className="bg-primary/10 text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
+                        <Globe className="size-3.5" aria-hidden />
+                        Lei de Acesso à Informação
+                    </span>
+                    <h1 className="mx-auto mt-4 max-w-3xl text-3xl font-bold tracking-tight text-balance sm:text-5xl">
+                        Consulta pública de documentos
+                    </h1>
+                    <p className="text-muted-foreground mx-auto mt-4 max-w-2xl text-pretty">
+                        Consulte os documentos digitalizados disponíveis para
+                        transparência ativa e baixe a cópia autenticada, com o
+                        espelho de metadados e o hash SHA-256.
+                    </p>
+                    <div className="mt-6 flex flex-wrap justify-center gap-2">
+                        <Button asChild size="lg">
+                            <a href="#documentos">
+                                <FileSearch />
+                                Buscar documentos
+                            </a>
+                        </Button>
+                        <Button asChild size="lg" variant="outline">
+                            <a href="#verificar">
+                                <SearchCheck />
+                                Verificar autenticidade
+                            </a>
+                        </Button>
+                    </div>
+                </div>
+            </section>
+
+            <div className="mx-auto max-w-6xl space-y-10 px-4 py-10">
+                {/* ---------- Busca e resultados ---------- */}
+                <section
+                    id="documentos"
+                    aria-labelledby="titulo-documentos"
+                    className="scroll-mt-24 space-y-5"
+                >
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                        <h2
+                            id="titulo-documentos"
+                            className="text-xl font-semibold tracking-tight"
+                        >
+                            Documentos publicados
+                        </h2>
+                        <p
+                            className="text-muted-foreground text-sm"
+                            aria-live="polite"
+                        >
+                            {pluralizar(
+                                documentos.total,
+                                'documento encontrado',
+                                'documentos encontrados',
+                            )}
+                        </p>
+                    </div>
+
+                    <AdvancedFilters
+                        search={{
+                            value: values.busca ?? '',
+                            onChange: (v) => set('busca', v || undefined),
+                            placeholder:
+                                'Buscar por título, assunto, tipo ou hash…',
+                            label: 'Buscar documentos públicos',
+                        }}
+                        quick={
+                            tiposDocumentais.length > 0
+                                ? {
+                                      label: 'Tipo documental',
+                                      value: values.tipo_documental,
+                                      onChange: (v) =>
+                                          set('tipo_documental', v),
+                                      allLabel: 'Todos os tipos',
+                                      options: tiposDocumentais.map((t) => ({
+                                          valor: t,
+                                          rotulo: t,
+                                      })),
+                                  }
+                                : undefined
+                        }
+                        activeCount={activeCount}
+                        onClear={clear}
+                    />
+
+                    {carregando ? (
+                        <div
+                            className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
+                            aria-busy="true"
+                            aria-label="Carregando documentos"
+                        >
+                            {Array.from({ length: 6 }, (_, i) => (
+                                <div
+                                    key={i}
+                                    className="space-y-3 rounded-2xl border p-5"
+                                >
+                                    <Skeleton className="h-5 w-24 rounded-full" />
+                                    <Skeleton className="h-6 w-3/4" />
+                                    <Skeleton className="h-4 w-full" />
+                                    <Skeleton className="h-10 w-full rounded-lg" />
+                                </div>
+                            ))}
+                        </div>
+                    ) : documentos.data.length === 0 ? (
+                        <EmptyState
+                            icon={FileText}
+                            title={
+                                activeCount > 0
+                                    ? 'Nenhum documento encontrado'
+                                    : 'Nenhum documento publicado'
+                            }
+                            description={
+                                activeCount > 0
+                                    ? 'Tente outro termo ou remova os filtros.'
+                                    : 'Ainda não há documentos disponíveis no Portal da Transparência.'
+                            }
+                            action={
+                                activeCount > 0 ? (
+                                    <Button variant="outline" onClick={clear}>
+                                        Limpar filtros
+                                    </Button>
+                                ) : undefined
+                            }
+                        />
+                    ) : (
+                        <>
+                            <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                                {documentos.data.map((documento) => (
+                                    <li key={documento.id}>
+                                        <CartaoDocumento
+                                            documento={documento}
+                                        />
+                                    </li>
+                                ))}
+                            </ul>
+                            <Pagination
+                                paginator={documentos}
+                                itemLabel="documentos"
+                            />
+                        </>
+                    )}
+                </section>
+
+                <VerificarAutenticidade />
+            </div>
+        </LaiLayout>
     );
-    const [hashCopiado, setHashCopiado] = useState<string | null>(null);
+}
 
-    const aplicarFiltros = useCallback(
-        (overrides = {}) => {
-            const params = {
-                busca: busca || undefined,
-                tipo_documental:
-                    tipoDocumental !== 'todos' ? tipoDocumental : undefined,
-                ...overrides,
-            };
+function CartaoDocumento({ documento }: { documento: DocumentoPublico }) {
+    const [copiado, setCopiado] = useState(false);
 
-            router.get('/lai', params, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [busca, tipoDocumental],
-    );
-
-    // Debounce da busca (400ms)
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            if (busca !== filtros.busca) {
-                aplicarFiltros({ busca: busca || undefined });
-            }
-        }, 400);
-
-        return () => clearTimeout(timer);
-    }, [busca]);
-
-    const limparFiltros = () => {
-        setBusca('');
-        setTipoDocumental('todos');
-        router.get('/lai', {}, { preserveState: false, replace: true });
-    };
-
-    const filtrosAtivos = [
-        busca,
-        tipoDocumental !== 'todos' ? tipoDocumental : '',
-    ].filter(Boolean).length;
-
-    const formatarTamanho = (bytes: number) => {
-        if (bytes < 1024) return bytes + ' B';
-        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
-        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
-    };
-
-    const formatarData = (data: string | null) => {
-        if (!data) return '-';
-        return new Date(data).toLocaleDateString('pt-BR', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-        });
-    };
-
-    const copiarHash = async (hash: string) => {
+    const copiar = async () => {
         try {
-            await navigator.clipboard.writeText(hash);
-            setHashCopiado(hash);
-
-            setTimeout(() => setHashCopiado(null), 2000);
+            await navigator.clipboard.writeText(documento.hash_sha256);
+            setCopiado(true);
+            toast.success('Hash copiado');
+            setTimeout(() => setCopiado(false), 2000);
         } catch {
-            // clipboard indisponível: ignora silenciosamente
+            toast.error(
+                'Não foi possível copiar. Selecione o hash manualmente.',
+            );
         }
     };
 
     return (
-        <LaiLayout>
-            <Head title="Consulta Pública de Documentos" />
+        <article className="group bg-card flex h-full flex-col rounded-2xl border p-5 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-indigo-500/10">
+            <div className="flex items-start justify-between gap-2">
+                <span className="bg-muted text-muted-foreground rounded-full px-2.5 py-0.5 text-xs font-medium">
+                    {documento.tipo_documental}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    <ShieldCheck className="size-3" aria-hidden />
+                    Público
+                </span>
+            </div>
 
-            <div className="mx-auto max-w-6xl px-4 py-8">
-                {/* Hero */}
-                <div className="mb-8 text-center">
-                    <Badge variant="outline" className="mb-3">
-                        <Globe className="mr-1 h-3 w-3" />
-                        Lei de Acesso à Informação
-                    </Badge>
-                    <h1 className="text-3xl font-bold tracking-tight">
-                        Consulta Pública de Documentos
-                    </h1>
-                    <p className="text-muted-foreground mx-auto mt-2 max-w-2xl">
-                        Consulte os documentos digitalizados disponíveis para
-                        transparência ativa e baixe a cópia autenticada com o
-                        espelho de metadados e o hash SHA-256.
+            <h3 className="mt-3 line-clamp-2 leading-snug font-semibold">
+                {documento.titulo}
+            </h3>
+            <p className="text-muted-foreground mt-1 line-clamp-2 text-sm">
+                {documento.assunto || 'Sem assunto informado'}
+            </p>
+
+            <dl className="text-muted-foreground mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                <div className="flex items-center gap-1">
+                    <dt className="sr-only">Digitalizado em</dt>
+                    <Calendar className="size-3.5" aria-hidden />
+                    <dd>{formatarData(documento.data_hora_digitalizacao)}</dd>
+                </div>
+                <div className="flex items-center gap-1">
+                    <dt className="sr-only">Tamanho</dt>
+                    <HardDrive className="size-3.5" aria-hidden />
+                    <dd>{formatarTamanho(documento.tamanho_arquivo)}</dd>
+                </div>
+                <div className="flex items-center gap-1">
+                    <dt className="sr-only">Formato</dt>
+                    <FileText className="size-3.5" aria-hidden />
+                    <dd>{documento.formato_arquivo}</dd>
+                </div>
+            </dl>
+
+            <button
+                type="button"
+                onClick={copiar}
+                title={documento.hash_sha256}
+                aria-label={`Copiar hash SHA-256 de ${documento.titulo}`}
+                className="bg-muted/60 hover:bg-muted focus-visible:ring-ring/40 mt-4 flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left font-mono text-xs transition-colors outline-none focus-visible:ring-[3px]"
+            >
+                <span className="flex items-center gap-1.5 truncate">
+                    <Hash
+                        className="text-muted-foreground size-3.5 shrink-0"
+                        aria-hidden
+                    />
+                    {abreviarHash(documento.hash_sha256)}
+                </span>
+                {copiado ? (
+                    <Check
+                        className="size-4 shrink-0 text-emerald-600"
+                        aria-hidden
+                    />
+                ) : (
+                    <Copy
+                        className="text-muted-foreground size-4 shrink-0"
+                        aria-hidden
+                    />
+                )}
+            </button>
+
+            <div className="mt-auto space-y-2 pt-4">
+                <Button asChild className="w-full">
+                    <a href={`/lai/${documento.id}/download`}>
+                        <Download />
+                        Baixar cópia autenticada
+                    </a>
+                </Button>
+                <p className="text-muted-foreground text-center text-[11px]">
+                    ZIP com PDF, espelho de metadados e hash · publicado em{' '}
+                    {formatarData(documento.publicado_em)}
+                </p>
+            </div>
+        </article>
+    );
+}
+
+/** Verificação de autenticidade por hash (link público /lai/verificar/{hash}). */
+function VerificarAutenticidade() {
+    const [hash, setHash] = useState('');
+    const [tocado, setTocado] = useState(false);
+    const [enviando, setEnviando] = useState(false);
+
+    const limpo = hash.trim().toLowerCase();
+    const valido = HASH_VALIDO.test(limpo);
+    const erro =
+        tocado && limpo && !valido
+            ? `O hash SHA-256 tem 64 caracteres hexadecimais (você digitou ${limpo.length}).`
+            : undefined;
+
+    const verificar = (e: FormEvent) => {
+        e.preventDefault();
+        setTocado(true);
+
+        if (!valido) return;
+
+        router.visit(`/lai/verificar/${limpo}`, {
+            onStart: () => setEnviando(true),
+            onFinish: () => setEnviando(false),
+        });
+    };
+
+    return (
+        <section
+            id="verificar"
+            aria-labelledby="titulo-verificar"
+            className="relative scroll-mt-24 overflow-hidden rounded-3xl border bg-gradient-to-br from-indigo-500/[0.08] via-transparent to-violet-500/[0.08] p-6 sm:p-10"
+        >
+            <div className="grid items-center gap-8 lg:grid-cols-[1fr_1.2fr]">
+                <div className="space-y-3">
+                    <span className="bg-primary/10 text-primary flex size-12 items-center justify-center rounded-2xl">
+                        <SearchCheck className="size-6" aria-hidden />
+                    </span>
+                    <h2
+                        id="titulo-verificar"
+                        className="text-2xl font-bold tracking-tight"
+                    >
+                        Verificar autenticidade
+                    </h2>
+                    <p className="text-muted-foreground text-pretty">
+                        Recebeu uma cópia de documento? Informe o hash SHA-256
+                        impresso no espelho de metadados para confirmar que ela
+                        foi emitida pelo SisGED e não foi alterada.
                     </p>
                 </div>
 
-                {/* Busca e filtros */}
-                <Card className="mb-6">
-                    <CardHeader>
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <CardTitle className="text-base">
-                                    Buscar documentos
-                                </CardTitle>
-                                <CardDescription>
-                                    {filtrosAtivos > 0
-                                        ? `${filtrosAtivos} filtro(s) ativo(s)`
-                                        : 'Digite um termo ou selecione um tipo documental'}
-                                </CardDescription>
-                            </div>
-                            {filtrosAtivos > 0 && (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={limparFiltros}
-                                >
-                                    <X className="mr-2 h-4 w-4" />
-                                    Limpar
-                                </Button>
-                            )}
-                        </div>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="grid gap-4 md:grid-cols-[1fr_260px]">
-                            <div className="relative">
-                                <Search className="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
-                                <Input
-                                    placeholder="Buscar por título, assunto, tipo ou hash..."
-                                    value={busca}
-                                    onChange={(e) => setBusca(e.target.value)}
-                                    className="pl-10"
-                                    aria-label="Buscar documentos"
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="tipo" className="sr-only">
-                                    Tipo documental
-                                </Label>
-                                <Select
-                                    value={tipoDocumental}
-                                    onValueChange={(value) => {
-                                        setTipoDocumental(value);
-                                        aplicarFiltros({
-                                            tipo_documental:
-                                                value !== 'todos'
-                                                    ? value
-                                                    : undefined,
-                                        });
-                                    }}
-                                >
-                                    <SelectTrigger id="tipo">
-                                        <Filter className="mr-2 h-4 w-4" />
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="todos">
-                                            Todos os tipos
-                                        </SelectItem>
-                                        {tiposDocumentais.map((tipo) => (
-                                            <SelectItem key={tipo} value={tipo}>
-                                                {tipo}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                {/* Resultados */}
-                {documentos.data.length === 0 ? (
-                    <Card>
-                        <CardContent className="flex flex-col items-center justify-center py-16 text-center">
-                            <FileText className="text-muted-foreground mb-4 h-12 w-12" />
-                            <h2 className="mb-2 text-lg font-semibold">
-                                {filtrosAtivos > 0
-                                    ? 'Nenhum documento encontrado'
-                                    : 'Nenhum documento publicado'}
-                            </h2>
-                            <p className="text-muted-foreground mb-4 max-w-md">
-                                {filtrosAtivos > 0
-                                    ? 'Tente outro termo ou remova os filtros.'
-                                    : 'Ainda não há documentos disponíveis no Portal da Transparência.'}
-                            </p>
-                            {filtrosAtivos > 0 && (
-                                <Button
-                                    variant="outline"
-                                    onClick={limparFiltros}
-                                >
-                                    <X className="mr-2 h-4 w-4" />
-                                    Limpar filtros
-                                </Button>
-                            )}
-                        </CardContent>
-                    </Card>
-                ) : (
-                    <>
-                        <p className="text-muted-foreground mb-3 text-sm">
-                            {documentos.total} documento(s) encontrado(s)
-                        </p>
-
-                        <div className="grid gap-4 md:grid-cols-2">
-                            {documentos.data.map((documento) => (
-                                <Card
-                                    key={documento.id}
-                                    className="flex flex-col"
-                                >
-                                    <CardHeader>
-                                        <div className="mb-2 flex items-start justify-between gap-2">
-                                            <Badge variant="outline">
-                                                {documento.tipo_documental}
-                                            </Badge>
-                                            <Badge className="bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300">
-                                                Público
-                                            </Badge>
-                                        </div>
-                                        <CardTitle className="text-lg">
-                                            {documento.titulo}
-                                        </CardTitle>
-                                        <CardDescription>
-                                            {documento.assunto ||
-                                                'Sem assunto informado'}
-                                        </CardDescription>
-                                    </CardHeader>
-
-                                    <CardContent className="flex flex-1 flex-col gap-3">
-                                        <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                                            <span className="flex items-center gap-1">
-                                                <Calendar className="h-4 w-4" />
-                                                {formatarData(
-                                                    documento.data_hora_digitalizacao,
-                                                )}
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <HardDrive className="h-4 w-4" />
-                                                {formatarTamanho(
-                                                    documento.tamanho_arquivo,
-                                                )}
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <ShieldCheck className="h-4 w-4" />
-                                                {documento.formato_arquivo}
-                                            </span>
-                                        </div>
-
-                                        <div>
-                                            <p className="text-muted-foreground mb-1 text-xs uppercase">
-                                                Hash SHA-256
-                                            </p>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    copiarHash(
-                                                        documento.hash_sha256,
-                                                    )
-                                                }
-                                                className="bg-muted hover:bg-muted/80 flex w-full items-center justify-between gap-2 rounded-md p-2 text-left font-mono text-xs break-all"
-                                                title="Clique para copiar o hash completo"
-                                            >
-                                                <span>
-                                                    {documento.hash_sha256}
-                                                </span>
-                                                {hashCopiado ===
-                                                documento.hash_sha256 ? (
-                                                    <Check className="h-4 w-4 flex-shrink-0 text-green-600" />
-                                                ) : (
-                                                    <Copy className="text-muted-foreground h-4 w-4 flex-shrink-0" />
-                                                )}
-                                            </button>
-                                        </div>
-
-                                        <a
-                                            href={`/lai/${documento.id}/download`}
-                                            className="mt-auto"
-                                        >
-                                            <Button className="w-full">
-                                                <Download className="mr-2 h-4 w-4" />
-                                                Baixar cópia autenticada
-                                            </Button>
-                                        </a>
-                                        <p className="text-muted-foreground text-center text-[11px]">
-                                            ZIP: PDF + espelho de metadados +
-                                            hash SHA-256
-                                        </p>
-
-                                        <div className="text-muted-foreground text-xs">
-                                            Publicado em{' '}
-                                            {formatarData(
-                                                documento.publicado_em,
-                                            )}
-                                        </div>
-                                    </CardContent>
-                                </Card>
-                            ))}
-                        </div>
-
-                        {/* Paginação */}
-                        {documentos.last_page > 1 && (
-                            <div className="mt-6 flex items-center justify-center gap-1">
-                                {documentos.links.map((link, index) => (
-                                    <Link
-                                        key={index}
-                                        href={link.url || '#'}
-                                        className={`rounded border px-3 py-1 text-sm ${
-                                            link.active
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'hover:bg-accent'
-                                        } ${!link.url ? 'pointer-events-none opacity-50' : ''}`}
-                                        dangerouslySetInnerHTML={{
-                                            __html: link.label,
-                                        }}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                    </>
-                )}
+                <form
+                    onSubmit={verificar}
+                    noValidate
+                    className="bg-card/80 space-y-4 rounded-2xl border p-5 shadow-sm backdrop-blur"
+                >
+                    <Field
+                        label="Hash SHA-256"
+                        required
+                        error={erro}
+                        success={valido ? 'Formato válido' : undefined}
+                        hint={
+                            !erro && !valido
+                                ? '64 caracteres (0–9, a–f).'
+                                : undefined
+                        }
+                    >
+                        <Input
+                            value={hash}
+                            onChange={(e) =>
+                                setHash(e.target.value.replace(/\s+/g, ''))
+                            }
+                            onBlur={() => setTocado(true)}
+                            placeholder="Ex.: 3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+                            spellCheck={false}
+                            autoComplete="off"
+                            maxLength={64}
+                            className="font-mono text-xs"
+                        />
+                    </Field>
+                    <Button
+                        type="submit"
+                        className="w-full"
+                        loading={enviando}
+                        loadingText="Verificando…"
+                        disabled={!limpo}
+                    >
+                        <ShieldCheck />
+                        Verificar documento
+                    </Button>
+                </form>
             </div>
-        </LaiLayout>
+        </section>
     );
 }

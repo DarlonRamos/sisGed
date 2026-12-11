@@ -1,25 +1,31 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import axios, { isAxiosError } from 'axios';
 import {
-    Upload as UploadIcon,
-    FileText,
-    X,
-    CheckCircle2,
     AlertCircle,
+    Archive,
+    CheckCircle2,
+    Circle,
+    FileText,
+    FileUp,
+    Info,
+    Lock,
+    RefreshCw,
+    ScanLine,
+    Trash2,
+    UploadCloud,
 } from 'lucide-react';
-import { useState, useRef, useEffect } from 'react';
-import axios from 'axios';
-import AppLayout from '@/layouts/app-layout';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
 import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
+    Field,
+    FieldGrid,
+    FormSection,
+    MaskedInput,
+} from '@/components/sis/form';
+import { Page, PageHeader } from '@/components/sis/page';
+import { StatusPill } from '@/components/sis/status-pill';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
@@ -27,12 +33,17 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import InputError from '@/components/input-error';
-import type { BreadcrumbItem } from '@/types';
+import { Textarea } from '@/components/ui/textarea';
+import AppLayout from '@/layouts/app-layout';
+import { formatarTamanho, pluralizar } from '@/lib/format';
+import { cpfValido } from '@/lib/masks';
+import { destinacaoFinal } from '@/lib/status';
+import { cn } from '@/lib/utils';
+import type { Auth, BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Documentos', href: '/documentos' },
-    { title: 'Novo Documento', href: '/documentos/upload' },
+    { title: 'Digitalizar documento', href: '/documentos/upload' },
 ];
 
 interface TTD {
@@ -43,18 +54,78 @@ interface TTD {
     destinacao_final: 'GUARDA_PERMANENTE' | 'ELIMINACAO';
 }
 
-interface Props {
-    ttds: TTD[];
+type Dados = {
+    titulo: string;
+    assunto: string;
+    data_emissao_original_papel: string;
+    localizacao_fisica_original: string;
+    tabela_temporalidade_id: string;
+    operador_responsavel_cpf: string;
+    operador_responsavel_nome: string;
+    equipamento_scanner: string;
+    resolucao_dpi: string;
+    destinacao_final: string;
+};
+
+type Erros = Partial<Record<keyof Dados | 'arquivo' | 'geral', string>>;
+
+const TAMANHO_MAXIMO = 50 * 1024 * 1024; // igual ao max:51200 do backend
+
+/** Regras de validação em tempo real (espelham o backend). */
+function validar(dados: Dados, arquivo: File | null): Erros {
+    const erros: Erros = {};
+
+    if (!arquivo) erros.arquivo = 'Anexe o PDF digitalizado.';
+    if (!dados.titulo.trim()) erros.titulo = 'Informe o título do documento.';
+    if (!dados.tabela_temporalidade_id)
+        erros.tabela_temporalidade_id = 'Escolha o tipo documental.';
+    if (!dados.operador_responsavel_nome.trim())
+        erros.operador_responsavel_nome = 'Informe o nome do operador.';
+    if (!dados.operador_responsavel_cpf)
+        erros.operador_responsavel_cpf = 'Informe o CPF do operador.';
+    else if (!cpfValido(dados.operador_responsavel_cpf))
+        erros.operador_responsavel_cpf = 'CPF inválido. Confira os dígitos.';
+
+    const dpi = Number(dados.resolucao_dpi);
+    if (dados.resolucao_dpi && (dpi < 300 || dpi > 1200))
+        erros.resolucao_dpi =
+            'O Decreto nº 10.278/2020 exige no mínimo 300 DPI (máx. 1200).';
+
+    if (
+        dados.data_emissao_original_papel &&
+        dados.data_emissao_original_papel >
+            new Date().toISOString().slice(0, 10)
+    )
+        erros.data_emissao_original_papel =
+            'A data de emissão não pode estar no futuro.';
+
+    return erros;
 }
 
-export default function Upload({ ttds }: Props) {
+export default function Upload({ ttds }: { ttds: TTD[] }) {
+    const { auth } = usePage().props as { auth?: Auth };
     const [arquivo, setArquivo] = useState<File | null>(null);
-    const [dragActive, setDragActive] = useState(false);
-    const [processing, setProcessing] = useState(false);
-    const [progress, setProgress] = useState<number | null>(null);
-    const [errors, setErrors] = useState<Record<string, string[]>>({});
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
+    const [arrastando, setArrastando] = useState(false);
+    const [enviando, setEnviando] = useState(false);
+    const [progresso, setProgresso] = useState<number | null>(null);
+    const [errosServidor, setErrosServidor] = useState<Erros>({});
+    const [tocados, setTocados] = useState<Set<string>>(new Set());
+    const [tentouEnviar, setTentouEnviar] = useState(false);
+    const inputArquivo = useRef<HTMLInputElement>(null);
+
+    const [dados, setDados] = useState<Dados>({
+        titulo: '',
+        assunto: '',
+        data_emissao_original_papel: '',
+        localizacao_fisica_original: '',
+        tabela_temporalidade_id: '',
+        operador_responsavel_cpf: '',
+        operador_responsavel_nome: auth?.user?.name ?? '',
+        equipamento_scanner: '',
+        resolucao_dpi: '300',
+        destinacao_final: 'GUARDA_TEMPORARIA',
+    });
 
     useEffect(() => {
         if (!arquivo) {
@@ -69,700 +140,835 @@ export default function Upload({ ttds }: Props) {
         return () => URL.revokeObjectURL(url);
     }, [arquivo]);
 
-    const [data, setData] = useState({
-        titulo: '',
-        assunto: '',
-        data_emissao_original_papel: '',
-        localizacao_fisica_original: '',
-        tabela_temporalidade_id: '', // ← MUDOU
-        operador_responsavel_cpf: '',
-        operador_responsavel_nome: '',
-        equipamento_scanner: '',
-        resolucao_dpi: '300',
-        destinacao_final: 'GUARDA_TEMPORARIA',
-    });
+    const ttd = ttds.find(
+        (t) => String(t.id) === dados.tabela_temporalidade_id,
+    );
+    const destinacaoTravada = ttd?.destinacao_final === 'GUARDA_PERMANENTE';
+    const errosLocais = useMemo(
+        () => validar(dados, arquivo),
+        [dados, arquivo],
+    );
 
-    const setField = (field: keyof typeof data, value: string) => {
-        setData((prev) => ({ ...prev, [field]: value }));
+    /** Erro exibido: o do servidor tem prioridade; o local só após tocar no campo. */
+    const erro = (campo: keyof Erros) =>
+        errosServidor[campo] ??
+        (tentouEnviar || tocados.has(campo) ? errosLocais[campo] : undefined);
+
+    const tocar = (campo: string) =>
+        setTocados((atual) => new Set(atual).add(campo));
+
+    const alterar = (campo: keyof Dados, valor: string) => {
+        setDados((atual) => ({ ...atual, [campo]: valor }));
+        setErrosServidor(({ [campo]: _removido, ...resto }) => resto);
     };
 
-    const handleDrag = (e: React.DragEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.type === 'dragenter' || e.type === 'dragover') {
-            setDragActive(true);
-        } else if (e.type === 'dragleave') {
-            setDragActive(false);
-        }
+    const escolherTtd = (id: string) => {
+        const escolhida = ttds.find((t) => String(t.id) === id);
+        setDados((atual) => ({
+            ...atual,
+            tabela_temporalidade_id: id,
+            // TTD de guarda permanente impõe a destinação: o papel nunca pode ser eliminado.
+            destinacao_final:
+                escolhida?.destinacao_final === 'GUARDA_PERMANENTE'
+                    ? 'GUARDA_PERMANENTE'
+                    : atual.destinacao_final,
+        }));
+        tocar('tabela_temporalidade_id');
     };
 
-    const handleDrop = (e: React.DragEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setDragActive(false);
+    const receberArquivo = (file: File | undefined) => {
+        if (!file) return;
 
-        if (e.dataTransfer.files?.[0]) {
-            const file = e.dataTransfer.files[0];
-            if (file.type === 'application/pdf') {
-                setArquivo(file);
-            } else {
-                setErrors({ arquivo: ['Por favor, selecione um arquivo PDF'] });
-            }
-        }
-    };
+        if (
+            file.type !== 'application/pdf' &&
+            !file.name.toLowerCase().endsWith('.pdf')
+        ) {
+            setErrosServidor((e) => ({
+                ...e,
+                arquivo: 'Envie um arquivo PDF (de preferência PDF/A).',
+            }));
+            toast.error('Formato não suportado', {
+                description: 'Somente arquivos PDF são aceitos.',
+            });
 
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files?.[0]) {
-            const file = e.target.files[0];
-            if (file.type === 'application/pdf') {
-                setArquivo(file);
-                setErrors((prev) => {
-                    const { arquivo: _arquivo, ...rest } = prev;
-                    return rest;
-                });
-            } else {
-                setErrors({ arquivo: ['Por favor, selecione um arquivo PDF'] });
-            }
-        }
-    };
-
-    const removeFile = () => {
-        setArquivo(null);
-        if (inputRef.current) {
-            inputRef.current.value = '';
-        }
-    };
-
-    const submit = async (e: React.FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
-        setErrors({});
-
-        if (!arquivo) {
-            setErrors({ arquivo: ['Selecione um arquivo PDF'] });
-            window.scrollTo({ top: 0, behavior: 'smooth' });
             return;
         }
-        setProcessing(true);
-        setProgress(0);
+
+        if (file.size > TAMANHO_MAXIMO) {
+            setErrosServidor((e) => ({
+                ...e,
+                arquivo: `O arquivo tem ${formatarTamanho(file.size)}; o limite é 50 MB.`,
+            }));
+
+            return;
+        }
+
+        setArquivo(file);
+        setErrosServidor(({ arquivo: _a, ...resto }) => resto);
+
+        // Sugere o título a partir do nome do arquivo, se ainda estiver vazio.
+        if (!dados.titulo) {
+            alterar(
+                'titulo',
+                file.name
+                    .replace(/\.pdf$/i, '')
+                    .replace(/[_-]+/g, ' ')
+                    .trim(),
+            );
+        }
+    };
+
+    const aoSoltar = (e: DragEvent) => {
+        e.preventDefault();
+        setArrastando(false);
+        receberArquivo(e.dataTransfer.files?.[0]);
+    };
+
+    const removerArquivo = () => {
+        setArquivo(null);
+
+        if (inputArquivo.current) inputArquivo.current.value = '';
+    };
+
+    const enviar = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setTentouEnviar(true);
+
+        const pendentes = Object.keys(errosLocais).length;
+
+        if (pendentes > 0) {
+            toast.error('Revise o formulário', {
+                description: `${pluralizar(pendentes, 'campo precisa', 'campos precisam')} de atenção.`,
+            });
+            document
+                .querySelector('[aria-invalid="true"]')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('arquivo', arquivo!);
+        Object.entries(dados).forEach(([chave, valor]) =>
+            formData.append(chave, valor),
+        );
+
+        setEnviando(true);
+        setProgresso(0);
 
         try {
-            const formData = new FormData();
-            formData.append('arquivo', arquivo);
-            formData.append('titulo', data.titulo);
-            formData.append('assunto', data.assunto);
-            formData.append(
-                'data_emissao_original_papel',
-                data.data_emissao_original_papel,
-            );
-            formData.append(
-                'localizacao_fisica_original',
-                data.localizacao_fisica_original,
-            );
-            formData.append(
-                'tabela_temporalidade_id',
-                data.tabela_temporalidade_id,
-            );
-            formData.append(
-                'operador_responsavel_cpf',
-                data.operador_responsavel_cpf,
-            );
-            formData.append(
-                'operador_responsavel_nome',
-                data.operador_responsavel_nome,
-            );
-            formData.append('equipamento_scanner', data.equipamento_scanner);
-            formData.append('resolucao_dpi', data.resolucao_dpi);
-            formData.append('destinacao_final', data.destinacao_final);
-
-            const response = await axios.post(
+            const resposta = await axios.post(
                 '/api/documentos/upload',
                 formData,
                 {
-                    headers: {
-                        'Content-Type': 'multipart/form-data',
-                    },
-                    onUploadProgress: (progressEvent) => {
-                        if (progressEvent.total) {
-                            const percentage = Math.round(
-                                (progressEvent.loaded * 100) /
-                                    progressEvent.total,
-                            );
-                            setProgress(percentage);
-                        }
-                    },
+                    onUploadProgress: (ev) =>
+                        ev.total &&
+                        setProgresso(Math.round((ev.loaded * 100) / ev.total)),
                 },
             );
 
-            if (response.data.success) {
-                setProgress(100);
-                toast.success('Documento digitalizado com sucesso!', {
-                    description: `Título: ${response.data.documento?.titulo}`,
+            toast.success('Documento digitalizado com sucesso!', {
+                description: resposta.data.documento?.titulo,
+            });
+
+            if (resposta.data.aviso) {
+                toast.warning('PDF/A não identificado', {
+                    description: resposta.data.aviso,
                 });
-
-                if (response.data.aviso) {
-                    toast.warning('Atenção: PDF/A não identificado', {
-                        description: response.data.aviso,
-                    });
-                }
-
-                setTimeout(() => {
-                    window.location.href = '/documentos';
-                }, 1500);
             }
-        } catch (error: any) {
-            setProcessing(false);
-            setProgress(null);
 
-            if (error.response?.status === 422) {
-                setErrors(error.response.data.errors || {});
-                toast.error('Erro de validação', {
-                    description: 'Corrija os campos destacados em vermelho.',
+            router.visit(
+                resposta.data.documento?.id
+                    ? `/documentos/${resposta.data.documento.id}`
+                    : '/documentos',
+            );
+        } catch (falha) {
+            setEnviando(false);
+            setProgresso(null);
+
+            const status = isAxiosError(falha)
+                ? falha.response?.status
+                : undefined;
+
+            if (status === 422 && isAxiosError(falha)) {
+                const recebidos = (falha.response?.data?.errors ??
+                    {}) as Record<string, string[]>;
+                setErrosServidor(
+                    Object.fromEntries(
+                        Object.entries(recebidos).map(([k, v]) => [k, v[0]]),
+                    ),
+                );
+                toast.error('O servidor recusou alguns campos', {
+                    description: 'Corrija os campos destacados.',
                 });
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-            } else if (error.response?.status === 401) {
-                toast.error('Sessão expirada', {
-                    description: 'Faça login novamente.',
+            } else if (status === 401 || status === 419) {
+                toast.error('Sua sessão expirou', {
+                    description: 'Recarregue a página e entre novamente.',
                 });
-                setErrors({
-                    geral: ['Sessão expirada. Faça login novamente.'],
+                setErrosServidor({
+                    geral: 'Sessão expirada. Recarregue a página e tente novamente.',
                 });
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-            } else if (error.response?.status === 419) {
-                toast.error('Sessão expirada (CSRF)', {
-                    description: 'Recarregue a página.',
-                });
-                setErrors({
-                    geral: ['Sessão expirada (CSRF). Recarregue a página.'],
-                });
-                window.scrollTo({ top: 0, behavior: 'smooth' });
             } else {
-                toast.error('Erro no upload', {
-                    description:
-                        error.response?.data?.message || 'Tente novamente.',
+                toast.error('Não foi possível enviar o documento', {
+                    description: 'Tente novamente em instantes.',
                 });
-                setErrors({
-                    geral: [
-                        error.response?.data?.message ||
-                            'Erro ao processar o upload. Tente novamente.',
-                    ],
+                setErrosServidor({
+                    geral: 'Erro ao processar o envio. Se persistir, contate o suporte.',
                 });
-                window.scrollTo({ top: 0, behavior: 'smooth' });
             }
-        } finally {
-            setProcessing(false);
         }
     };
 
+    const contarErros = (campos: Array<keyof Erros>) =>
+        campos.filter((c) => erro(c)).length;
+    const secaoArquivoOk = Boolean(arquivo) && !errosServidor.arquivo;
+    const secaoDocumentoOk = Boolean(
+        dados.titulo.trim() && dados.tabela_temporalidade_id,
+    );
+    const secaoDigitalizacaoOk =
+        Boolean(dados.operador_responsavel_nome.trim()) &&
+        cpfValido(dados.operador_responsavel_cpf) &&
+        !errosLocais.resolucao_dpi;
+    const concluidas = [
+        secaoArquivoOk,
+        secaoDocumentoOk,
+        secaoDigitalizacaoOk,
+    ].filter(Boolean).length;
+
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="Novo Documento" />
+            <Head title="Digitalizar documento" />
 
-            <div className="mx-auto flex h-full max-w-5xl flex-1 flex-col gap-4 p-4">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">
-                        📄 Digitalizar Documento
-                    </h1>
-                    <p className="text-muted-foreground">
-                        Faça upload do documento físico digitalizado e preencha
-                        os metadados
-                    </p>
-                </div>
+            <Page size="full" className="max-w-7xl">
+                <PageHeader
+                    icon={ScanLine}
+                    title="Digitalizar documento"
+                    description="Envie a cópia digital do documento físico e registre os metadados exigidos pelo Decreto nº 10.278/2020."
+                />
 
-                {/* Alerta: nenhuma TTD cadastrada */}
-                {ttds.length === 0 && (
-                    <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
-                        <div className="flex items-start gap-3">
-                            <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-yellow-700" />
-                            <div className="flex-1">
-                                <h3 className="mb-1 font-semibold text-yellow-800">
-                                    ⚠️ Nenhum tipo documental cadastrado
-                                </h3>
-                                <p className="mb-3 text-sm text-yellow-700">
-                                    Antes de digitalizar documentos, você
-                                    precisa cadastrar pelo menos uma{' '}
-                                    <strong>
-                                        Tabela de Temporalidade (TTD)
-                                    </strong>
-                                    .
-                                </p>
-                                <Link href="/ttd/create">
-                                    <Button size="sm" variant="outline">
-                                        Criar TTD agora
-                                    </Button>
-                                </Link>
-                            </div>
-                        </div>
+                {errosServidor.geral && (
+                    <div
+                        role="alert"
+                        className="border-destructive/30 bg-destructive/5 text-destructive flex items-start gap-3 rounded-2xl border p-4 text-sm"
+                    >
+                        <AlertCircle
+                            className="mt-0.5 size-5 shrink-0"
+                            aria-hidden
+                        />
+                        {errosServidor.geral}
                     </div>
                 )}
 
-                {Object.keys(errors).length > 0 && (
-                    <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-                        <div className="flex items-start gap-3">
-                            <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-red-600" />
-                            <div className="flex-1">
-                                <h3 className="mb-2 font-semibold text-red-800">
-                                    Corrija os erros abaixo:
-                                </h3>
-                                <ul className="list-inside list-disc space-y-1 text-sm text-red-700">
-                                    {Object.entries(errors).map(
-                                        ([campo, mensagens]) => (
-                                            <li key={campo}>
-                                                <strong>{campo}:</strong>{' '}
-                                                {Array.isArray(mensagens)
-                                                    ? mensagens.join(', ')
-                                                    : mensagens}
-                                            </li>
-                                        ),
-                                    )}
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                <form onSubmit={submit} className="space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>1. Arquivo Digitalizado</CardTitle>
-                            <CardDescription>
-                                Formatos aceitos: PDF (máximo 50 MB)
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
+                <form
+                    onSubmit={enviar}
+                    noValidate
+                    className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
+                >
+                    <div className="space-y-5">
+                        {/* ---------- 1. Arquivo ---------- */}
+                        <FormSection
+                            step={1}
+                            icon={FileUp}
+                            title="Arquivo digitalizado"
+                            description="PDF/A com no mínimo 300 DPI, até 50 MB."
+                            complete={secaoArquivoOk}
+                            errorCount={contarErros(['arquivo'])}
+                        >
                             {!arquivo ? (
                                 <div
                                     role="button"
                                     tabIndex={0}
-                                    aria-label="Selecionar arquivo PDF"
-                                    className={`cursor-pointer rounded-lg border-2 border-dashed p-12 text-center transition-colors ${
-                                        dragActive
-                                            ? 'border-primary bg-primary/5'
-                                            : 'border-muted-foreground/25 hover:border-primary'
-                                    }`}
-                                    onDragEnter={handleDrag}
-                                    onDragLeave={handleDrag}
-                                    onDragOver={handleDrag}
-                                    onDrop={handleDrop}
-                                    onClick={() => inputRef.current?.click()}
-                                    onKeyDown={(e) => {
-                                        if (
-                                            e.key === 'Enter' ||
-                                            e.key === ' '
-                                        ) {
-                                            inputRef.current?.click();
-                                        }
-                                    }}
+                                    aria-describedby="dica-arquivo"
+                                    aria-invalid={
+                                        erro('arquivo') ? true : undefined
+                                    }
+                                    onClick={() =>
+                                        inputArquivo.current?.click()
+                                    }
+                                    onKeyDown={(e) =>
+                                        (e.key === 'Enter' || e.key === ' ') &&
+                                        (e.preventDefault(),
+                                        inputArquivo.current?.click())
+                                    }
+                                    onDragEnter={(e) => (
+                                        e.preventDefault(),
+                                        setArrastando(true)
+                                    )}
+                                    onDragOver={(e) => e.preventDefault()}
+                                    onDragLeave={() => setArrastando(false)}
+                                    onDrop={aoSoltar}
+                                    className={cn(
+                                        'group focus-visible:ring-ring/40 relative flex cursor-pointer flex-col items-center justify-center gap-3 overflow-hidden rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-all duration-300 outline-none focus-visible:ring-[3px]',
+                                        arrastando
+                                            ? 'border-primary bg-primary/5 scale-[1.01]'
+                                            : erro('arquivo')
+                                              ? 'border-destructive/50 bg-destructive/[0.03]'
+                                              : 'border-border hover:border-primary/50 hover:bg-accent/40',
+                                    )}
                                 >
-                                    <UploadIcon className="text-muted-foreground mx-auto mb-4 h-12 w-12" />
-                                    <p className="mb-2 text-lg font-medium">
-                                        Arraste o PDF aqui ou clique para
-                                        selecionar
-                                    </p>
-                                    <p className="text-muted-foreground text-sm">
-                                        Resolução mínima: 300 DPI | Formato:
-                                        PDF/A
-                                    </p>
+                                    <span
+                                        className={cn(
+                                            'bg-primary/10 text-primary flex size-14 items-center justify-center rounded-2xl transition-transform duration-300',
+                                            arrastando
+                                                ? 'scale-110'
+                                                : 'group-hover:-translate-y-1',
+                                        )}
+                                    >
+                                        <UploadCloud
+                                            className="size-7"
+                                            aria-hidden
+                                        />
+                                    </span>
+                                    <span className="space-y-1">
+                                        <span className="block font-semibold">
+                                            {arrastando
+                                                ? 'Solte o arquivo aqui'
+                                                : 'Arraste o PDF ou clique para escolher'}
+                                        </span>
+                                        <span
+                                            id="dica-arquivo"
+                                            className="text-muted-foreground block text-sm"
+                                        >
+                                            Formato PDF/A recomendado · máximo
+                                            de 50 MB
+                                        </span>
+                                    </span>
                                     <input
-                                        ref={inputRef}
+                                        ref={inputArquivo}
                                         type="file"
-                                        accept="application/pdf"
-                                        onChange={handleFileChange}
-                                        className="hidden"
+                                        accept="application/pdf,.pdf"
+                                        className="sr-only"
+                                        tabIndex={-1}
+                                        onChange={(e) =>
+                                            receberArquivo(e.target.files?.[0])
+                                        }
                                     />
                                 </div>
                             ) : (
-                                <div className="flex items-center gap-4 rounded-lg border p-4">
-                                    <FileText className="text-primary h-10 w-10" />
-                                    <div className="flex-1">
-                                        <p className="font-medium">
-                                            {arquivo.name}
-                                        </p>
-                                        <p className="text-muted-foreground text-sm">
-                                            {(
-                                                arquivo.size /
-                                                1024 /
-                                                1024
-                                            ).toFixed(2)}{' '}
-                                            MB
-                                        </p>
+                                <div className="animate-in-up space-y-4">
+                                    <div className="bg-muted/40 flex items-center gap-3 rounded-xl border p-3">
+                                        <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                                            <FileText
+                                                className="size-5"
+                                                aria-hidden
+                                            />
+                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                            <p className="truncate text-sm font-semibold">
+                                                {arquivo.name}
+                                            </p>
+                                            <p className="text-muted-foreground text-xs">
+                                                {formatarTamanho(arquivo.size)}{' '}
+                                                · PDF
+                                            </p>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-sm"
+                                            onClick={() =>
+                                                inputArquivo.current?.click()
+                                            }
+                                            aria-label="Trocar arquivo"
+                                        >
+                                            <RefreshCw />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-sm"
+                                            onClick={removerArquivo}
+                                            aria-label="Remover arquivo"
+                                            className="hover:text-destructive"
+                                        >
+                                            <Trash2 />
+                                        </Button>
+                                        <input
+                                            ref={inputArquivo}
+                                            type="file"
+                                            accept="application/pdf,.pdf"
+                                            className="sr-only"
+                                            tabIndex={-1}
+                                            onChange={(e) =>
+                                                receberArquivo(
+                                                    e.target.files?.[0],
+                                                )
+                                            }
+                                        />
                                     </div>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={removeFile}
-                                    >
-                                        <X className="h-4 w-4" />
-                                    </Button>
+                                    {previewUrl && (
+                                        <object
+                                            data={previewUrl}
+                                            type="application/pdf"
+                                            aria-label={`Pré-visualização de ${arquivo.name}`}
+                                            className="bg-muted h-[28rem] w-full rounded-xl border"
+                                        >
+                                            <p className="text-muted-foreground p-6 text-center text-sm">
+                                                Seu navegador não exibe PDFs
+                                                embutidos. O arquivo será
+                                                enviado normalmente.
+                                            </p>
+                                        </object>
+                                    )}
                                 </div>
                             )}
-                            {previewUrl && (
-                                <div className="mt-4">
-                                    <p className="text-muted-foreground mb-2 text-sm">
-                                        Pré-visualização do PDF
-                                    </p>
-                                    <iframe
-                                        src={previewUrl}
-                                        title="Pré-visualização do PDF"
-                                        className="h-[480px] w-full rounded-lg border"
+                            {erro('arquivo') && (
+                                <p
+                                    role="alert"
+                                    className="text-destructive mt-3 flex items-center gap-1.5 text-xs font-medium"
+                                >
+                                    <AlertCircle
+                                        className="size-3.5"
+                                        aria-hidden
                                     />
-                                </div>
+                                    {erro('arquivo')}
+                                </p>
                             )}
-                            <InputError
-                                message={errors.arquivo?.[0]}
-                                className="mt-2"
-                            />
-                        </CardContent>
-                    </Card>
+                        </FormSection>
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>2. Metadados do Documento</CardTitle>
-                            <CardDescription>
-                                Informações obrigatórias conforme Decreto
-                                10.278/2020
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="titulo">
-                                    Título do Documento *
-                                </Label>
-                                <Input
-                                    id="titulo"
-                                    name="titulo"
-                                    value={data.titulo}
-                                    onChange={(e) =>
-                                        setField('titulo', e.target.value)
-                                    }
-                                    placeholder="Ex: Processo de Licitação nº 045/2018"
+                        {/* ---------- 2. Documento físico ---------- */}
+                        <FormSection
+                            step={2}
+                            icon={Archive}
+                            title="Documento físico original"
+                            description="Como o papel é identificado e onde ele está guardado."
+                            complete={secaoDocumentoOk}
+                            errorCount={contarErros([
+                                'titulo',
+                                'tabela_temporalidade_id',
+                                'data_emissao_original_papel',
+                                'destinacao_final',
+                            ])}
+                        >
+                            <div className="space-y-5">
+                                <Field
+                                    label="Título"
                                     required
-                                />
-                                <InputError message={errors.titulo?.[0]} />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="assunto">
-                                    Assunto / Descrição
-                                </Label>
-                                <Input
-                                    id="assunto"
-                                    name="assunto"
-                                    value={data.assunto}
-                                    onChange={(e) =>
-                                        setField('assunto', e.target.value)
-                                    }
-                                    placeholder="Ex: Aquisição de Equipamentos de Informática"
-                                />
-                                <InputError message={errors.assunto?.[0]} />
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="tabela_temporalidade_id">
-                                        Tipo Documental *
-                                    </Label>
-                                    <Select
-                                        value={data.tabela_temporalidade_id}
-                                        onValueChange={(value) =>
-                                            setField(
-                                                'tabela_temporalidade_id',
-                                                value,
-                                            )
+                                    error={erro('titulo')}
+                                    hint="Ex.: Processo de Licitação nº 045/2018"
+                                >
+                                    <Input
+                                        value={dados.titulo}
+                                        maxLength={255}
+                                        onChange={(e) =>
+                                            alterar('titulo', e.target.value)
                                         }
-                                        disabled={ttds.length === 0}
+                                        onBlur={() => tocar('titulo')}
+                                    />
+                                </Field>
+
+                                <Field label="Assunto" error={erro('assunto')}>
+                                    <Textarea
+                                        rows={2}
+                                        value={dados.assunto}
+                                        placeholder="Resumo do conteúdo do documento"
+                                        onChange={(e) =>
+                                            alterar('assunto', e.target.value)
+                                        }
+                                    />
+                                </Field>
+
+                                <Field
+                                    label="Tipo documental (TTD)"
+                                    required
+                                    error={erro('tabela_temporalidade_id')}
+                                >
+                                    <Select
+                                        value={
+                                            dados.tabela_temporalidade_id ||
+                                            undefined
+                                        }
+                                        onValueChange={escolherTtd}
                                     >
-                                        <SelectTrigger id="tabela_temporalidade_id">
-                                            <SelectValue placeholder="Selecione o tipo" />
+                                        <SelectTrigger
+                                            className="w-full"
+                                            onBlur={() =>
+                                                tocar('tabela_temporalidade_id')
+                                            }
+                                        >
+                                            <SelectValue
+                                                placeholder={
+                                                    ttds.length
+                                                        ? 'Selecione o tipo documental'
+                                                        : 'Nenhuma TTD cadastrada'
+                                                }
+                                            />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            {ttds.map((ttd) => (
+                                            {ttds.map((t) => (
                                                 <SelectItem
-                                                    key={ttd.id}
-                                                    value={String(ttd.id)}
+                                                    key={t.id}
+                                                    value={String(t.id)}
                                                 >
-                                                    <div className="flex flex-col">
-                                                        <span className="font-medium">
-                                                            {
-                                                                ttd.tipo_documental
-                                                            }
-                                                        </span>
-                                                        <span className="text-muted-foreground text-xs">
-                                                            {
-                                                                ttd.prazo_guarda_corrente
-                                                            }{' '}
-                                                            anos +{' '}
-                                                            {
-                                                                ttd.prazo_guarda_intermediaria
-                                                            }{' '}
-                                                            anos
-                                                            {' • '}
-                                                            {ttd.destinacao_final ===
-                                                            'GUARDA_PERMANENTE'
-                                                                ? '🛡️ Permanente'
-                                                                : '🗑️ Eliminação'}
-                                                        </span>
-                                                    </div>
+                                                    {t.tipo_documental}
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>
                                     </Select>
-                                    <InputError
-                                        message={
-                                            errors.tabela_temporalidade_id?.[0]
-                                        }
-                                    />
-                                    {ttds.length === 0 && (
-                                        <p className="text-xs text-yellow-600">
-                                            Cadastre uma TTD antes de continuar
-                                        </p>
-                                    )}
-                                </div>
+                                </Field>
 
-                                <div className="grid gap-2">
-                                    <Label htmlFor="data_emissao_original_papel">
-                                        Data de Emissão Original
-                                    </Label>
+                                {ttds.length === 0 && (
+                                    <p className="text-muted-foreground flex items-center gap-2 text-sm">
+                                        <Info className="size-4" aria-hidden />
+                                        Cadastre uma TTD antes de digitalizar.{' '}
+                                        <Link
+                                            href="/ttd/create"
+                                            className="text-primary font-medium hover:underline"
+                                        >
+                                            Cadastrar TTD
+                                        </Link>
+                                    </p>
+                                )}
+
+                                {ttd && (
+                                    <div className="animate-in-up bg-accent/50 ring-primary/10 grid gap-3 rounded-xl p-4 ring-1 sm:grid-cols-3">
+                                        <div>
+                                            <p className="text-muted-foreground text-xs">
+                                                Fase corrente
+                                            </p>
+                                            <p className="font-semibold">
+                                                {pluralizar(
+                                                    ttd.prazo_guarda_corrente,
+                                                    'ano',
+                                                    'anos',
+                                                )}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-muted-foreground text-xs">
+                                                Fase intermediária
+                                            </p>
+                                            <p className="font-semibold">
+                                                {pluralizar(
+                                                    ttd.prazo_guarda_intermediaria,
+                                                    'ano',
+                                                    'anos',
+                                                )}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-muted-foreground mb-1 text-xs">
+                                                Destinação na TTD
+                                            </p>
+                                            <StatusPill
+                                                grupo={destinacaoFinal}
+                                                valor={ttd.destinacao_final}
+                                                size="sm"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+
+                                <FieldGrid>
+                                    <Field
+                                        label="Data de emissão do papel"
+                                        error={erro(
+                                            'data_emissao_original_papel',
+                                        )}
+                                    >
+                                        <Input
+                                            type="date"
+                                            value={
+                                                dados.data_emissao_original_papel
+                                            }
+                                            max={new Date()
+                                                .toISOString()
+                                                .slice(0, 10)}
+                                            onChange={(e) =>
+                                                alterar(
+                                                    'data_emissao_original_papel',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            onBlur={() =>
+                                                tocar(
+                                                    'data_emissao_original_papel',
+                                                )
+                                            }
+                                        />
+                                    </Field>
+                                    <Field
+                                        label="Destinação final"
+                                        error={erro('destinacao_final')}
+                                        hint={
+                                            destinacaoTravada
+                                                ? 'Definida pela TTD: guarda permanente.'
+                                                : undefined
+                                        }
+                                    >
+                                        <Select
+                                            value={dados.destinacao_final}
+                                            onValueChange={(v) =>
+                                                alterar('destinacao_final', v)
+                                            }
+                                            disabled={destinacaoTravada}
+                                        >
+                                            <SelectTrigger className="w-full">
+                                                {destinacaoTravada && (
+                                                    <Lock
+                                                        className="size-3.5"
+                                                        aria-hidden
+                                                    />
+                                                )}
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="GUARDA_TEMPORARIA">
+                                                    Guarda temporária
+                                                </SelectItem>
+                                                <SelectItem value="GUARDA_PERMANENTE">
+                                                    Guarda permanente
+                                                </SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </Field>
+                                </FieldGrid>
+
+                                <Field
+                                    label="Localização física do original"
+                                    error={erro('localizacao_fisica_original')}
+                                    hint="Ex.: Arquivo Central – Estante B – Caixas 12 a 15"
+                                >
                                     <Input
-                                        id="data_emissao_original_papel"
-                                        name="data_emissao_original_papel"
-                                        type="date"
-                                        value={data.data_emissao_original_papel}
+                                        value={
+                                            dados.localizacao_fisica_original
+                                        }
+                                        maxLength={255}
                                         onChange={(e) =>
-                                            setField(
-                                                'data_emissao_original_papel',
+                                            alterar(
+                                                'localizacao_fisica_original',
                                                 e.target.value,
                                             )
                                         }
                                     />
-                                    <InputError
-                                        message={
-                                            errors
-                                                .data_emissao_original_papel?.[0]
-                                        }
-                                    />
-                                </div>
+                                </Field>
                             </div>
+                        </FormSection>
 
-                            <div className="grid gap-2">
-                                <Label htmlFor="localizacao_fisica_original">
-                                    Localização Física do Original
-                                </Label>
-                                <Input
-                                    id="localizacao_fisica_original"
-                                    name="localizacao_fisica_original"
-                                    value={data.localizacao_fisica_original}
-                                    onChange={(e) =>
-                                        setField(
-                                            'localizacao_fisica_original',
-                                            e.target.value,
-                                        )
-                                    }
-                                    placeholder="Ex: Arquivo Central – Estante B – Caixas 12 a 15"
-                                />
-                                <InputError
-                                    message={
-                                        errors.localizacao_fisica_original?.[0]
-                                    }
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="destinacao_final">
-                                    Destinação Final *
-                                </Label>
-                                <Select
-                                    value={data.destinacao_final}
-                                    onValueChange={(value) =>
-                                        setField('destinacao_final', value)
-                                    }
+                        {/* ---------- 3. Digitalização ---------- */}
+                        <FormSection
+                            step={3}
+                            icon={ScanLine}
+                            title="Dados da digitalização"
+                            description="Responsável pela cópia e equipamento utilizado (Anexo I do Decreto nº 10.278/2020)."
+                            complete={secaoDigitalizacaoOk}
+                            errorCount={contarErros([
+                                'operador_responsavel_nome',
+                                'operador_responsavel_cpf',
+                                'resolucao_dpi',
+                            ])}
+                        >
+                            <FieldGrid>
+                                <Field
+                                    label="Nome do operador"
+                                    required
+                                    error={erro('operador_responsavel_nome')}
                                 >
-                                    <SelectTrigger id="destinacao_final">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="GUARDA_TEMPORARIA">
-                                            Guarda Temporária (pode ser
-                                            eliminado após prazo)
-                                        </SelectItem>
-                                        <SelectItem value="GUARDA_PERMANENTE">
-                                            Guarda Permanente (nunca eliminar)
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                                <InputError
-                                    message={errors.destinacao_final?.[0]}
-                                />
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>
-                                3. Responsável pela Digitalização
-                            </CardTitle>
-                            <CardDescription>
-                                Dados do operador que realizou a digitalização
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="operador_responsavel_nome">
-                                        Nome Completo *
-                                    </Label>
                                     <Input
-                                        id="operador_responsavel_nome"
-                                        name="operador_responsavel_nome"
-                                        value={data.operador_responsavel_nome}
+                                        value={dados.operador_responsavel_nome}
+                                        maxLength={255}
+                                        autoComplete="name"
                                         onChange={(e) =>
-                                            setField(
+                                            alterar(
                                                 'operador_responsavel_nome',
                                                 e.target.value,
                                             )
                                         }
-                                        placeholder="Ex: Carlos Eduardo M. Silva"
-                                        required
-                                    />
-                                    <InputError
-                                        message={
-                                            errors
-                                                .operador_responsavel_nome?.[0]
+                                        onBlur={() =>
+                                            tocar('operador_responsavel_nome')
                                         }
                                     />
-                                </div>
-
-                                <div className="grid gap-2">
-                                    <Label htmlFor="operador_responsavel_cpf">
-                                        CPF *
-                                    </Label>
-                                    <Input
-                                        id="operador_responsavel_cpf"
-                                        name="operador_responsavel_cpf"
-                                        value={data.operador_responsavel_cpf}
-                                        onChange={(e) => {
-                                            const numeros =
-                                                e.target.value.replace(
-                                                    /\D/g,
-                                                    '',
-                                                );
-                                            const limitado = numeros.slice(
-                                                0,
-                                                11,
-                                            );
-                                            const formatado = limitado
-                                                .replace(/(\d{3})(\d)/, '$1.$2')
-                                                .replace(/(\d{3})(\d)/, '$1.$2')
-                                                .replace(
-                                                    /(\d{3})(\d{1,2})$/,
-                                                    '$1-$2',
-                                                );
-                                            setField(
-                                                'operador_responsavel_cpf',
-                                                formatado,
-                                            );
-                                        }}
-                                        placeholder="000.000.000-00"
-                                        maxLength={14}
-                                        required
-                                    />
-                                    <InputError
-                                        message={
-                                            errors.operador_responsavel_cpf?.[0]
-                                        }
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="equipamento_scanner">
-                                    Equipamento Scanner
-                                </Label>
-                                <Input
-                                    id="equipamento_scanner"
-                                    name="equipamento_scanner"
-                                    value={data.equipamento_scanner}
-                                    onChange={(e) =>
-                                        setField(
-                                            'equipamento_scanner',
-                                            e.target.value,
-                                        )
-                                    }
-                                    placeholder="Ex: Fujitsu FI-7160"
-                                />
-                                <InputError
-                                    message={errors.equipamento_scanner?.[0]}
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="resolucao_dpi">
-                                    Resolução da Digitalização (DPI) *
-                                </Label>
-                                <Input
-                                    id="resolucao_dpi"
-                                    name="resolucao_dpi"
-                                    type="number"
-                                    min={300}
-                                    max={1200}
-                                    step={1}
-                                    value={data.resolucao_dpi}
-                                    onChange={(e) =>
-                                        setField(
-                                            'resolucao_dpi',
-                                            e.target.value,
-                                        )
-                                    }
+                                </Field>
+                                <Field
+                                    label="CPF do operador"
                                     required
-                                />
-                                <InputError
-                                    message={errors.resolucao_dpi?.[0]}
-                                />
-                                <p className="text-muted-foreground text-xs">
-                                    Mínimo de 300 DPI, conforme o Decreto
-                                    10.278/2020. Informe a resolução usada no
-                                    scanner.
-                                </p>
-                            </div>
-                        </CardContent>
-                    </Card>
+                                    error={erro('operador_responsavel_cpf')}
+                                    success={
+                                        cpfValido(
+                                            dados.operador_responsavel_cpf,
+                                        )
+                                            ? 'CPF válido'
+                                            : undefined
+                                    }
+                                >
+                                    <MaskedInput
+                                        mask="cpf"
+                                        placeholder="000.000.000-00"
+                                        value={dados.operador_responsavel_cpf}
+                                        onValueChange={(v) =>
+                                            alterar(
+                                                'operador_responsavel_cpf',
+                                                v,
+                                            )
+                                        }
+                                        onBlur={() =>
+                                            tocar('operador_responsavel_cpf')
+                                        }
+                                    />
+                                </Field>
+                                <Field
+                                    label="Equipamento (scanner)"
+                                    error={erro('equipamento_scanner')}
+                                    hint="Ex.: Fujitsu FI-7160"
+                                >
+                                    <Input
+                                        value={dados.equipamento_scanner}
+                                        maxLength={100}
+                                        onChange={(e) =>
+                                            alterar(
+                                                'equipamento_scanner',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </Field>
+                                <Field
+                                    label="Resolução (DPI)"
+                                    error={erro('resolucao_dpi')}
+                                    hint="Mínimo legal: 300 DPI"
+                                >
+                                    <Input
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={300}
+                                        max={1200}
+                                        step={50}
+                                        value={dados.resolucao_dpi}
+                                        onChange={(e) =>
+                                            alterar(
+                                                'resolucao_dpi',
+                                                e.target.value,
+                                            )
+                                        }
+                                        onBlur={() => tocar('resolucao_dpi')}
+                                    />
+                                </Field>
+                            </FieldGrid>
+                        </FormSection>
+                    </div>
 
-                    {progress !== null && (
-                        <div className="space-y-2">
-                            <div className="flex items-center justify-between text-sm">
-                                <span>Enviando documento...</span>
-                                <span>{progress}%</span>
-                            </div>
-                            <div className="bg-secondary h-2 w-full rounded-full">
+                    {/* ---------- Resumo e envio (fixo no desktop) ---------- */}
+                    <aside className="bg-card border-border/70 space-y-5 rounded-2xl border p-5 shadow-sm lg:sticky lg:top-20">
+                        <div>
+                            <h2 className="font-semibold">Resumo</h2>
+                            <p className="text-muted-foreground text-sm">
+                                {concluidas} de 3 etapas concluídas
+                            </p>
+                            <div
+                                className="bg-muted mt-3 h-1.5 overflow-hidden rounded-full"
+                                role="progressbar"
+                                aria-valuemin={0}
+                                aria-valuemax={3}
+                                aria-valuenow={concluidas}
+                                aria-label="Preenchimento do formulário"
+                            >
                                 <div
-                                    className="bg-primary h-2 rounded-full transition-all"
-                                    style={{ width: `${progress}%` }}
+                                    className="bg-primary h-full rounded-full transition-all duration-500"
+                                    style={{
+                                        width: `${(concluidas / 3) * 100}%`,
+                                    }}
                                 />
                             </div>
                         </div>
-                    )}
 
-                    <div className="flex justify-end gap-4">
-                        <Link href="/documentos">
-                            <Button type="button" variant="outline">
-                                Cancelar
+                        <ul className="space-y-2.5 text-sm">
+                            {[
+                                { ok: secaoArquivoOk, texto: 'PDF anexado' },
+                                {
+                                    ok: secaoDocumentoOk,
+                                    texto: 'Documento identificado',
+                                },
+                                {
+                                    ok: secaoDigitalizacaoOk,
+                                    texto: 'Responsável e equipamento',
+                                },
+                            ].map((item) => (
+                                <li
+                                    key={item.texto}
+                                    className="flex items-center gap-2.5"
+                                >
+                                    {item.ok ? (
+                                        <CheckCircle2
+                                            className="size-4 text-emerald-500"
+                                            aria-hidden
+                                        />
+                                    ) : (
+                                        <Circle
+                                            className="text-muted-foreground/50 size-4"
+                                            aria-hidden
+                                        />
+                                    )}
+                                    <span
+                                        className={
+                                            item.ok
+                                                ? 'text-foreground'
+                                                : 'text-muted-foreground'
+                                        }
+                                    >
+                                        {item.texto}
+                                    </span>
+                                    <span className="sr-only">
+                                        {item.ok ? '(concluído)' : '(pendente)'}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+
+                        <div className="bg-muted/50 text-muted-foreground flex gap-2.5 rounded-xl p-3 text-xs">
+                            <Info
+                                className="text-primary mt-0.5 size-4 shrink-0"
+                                aria-hidden
+                            />
+                            O sistema calcula o hash SHA-256 do arquivo e
+                            registra a operação na trilha de auditoria.
+                        </div>
+
+                        {progresso !== null && (
+                            <div className="space-y-1.5" aria-live="polite">
+                                <div className="flex justify-between text-xs font-medium">
+                                    <span>
+                                        {progresso < 100
+                                            ? 'Enviando arquivo…'
+                                            : 'Processando no servidor…'}
+                                    </span>
+                                    <span className="tabular-nums">
+                                        {progresso}%
+                                    </span>
+                                </div>
+                                <div className="bg-muted h-2 overflow-hidden rounded-full">
+                                    <div
+                                        className="bg-primary relative h-full overflow-hidden rounded-full transition-all duration-300"
+                                        style={{ width: `${progresso}%` }}
+                                    >
+                                        <span className="absolute inset-0 -translate-x-full animate-[sis-shimmer_1.2s_infinite] bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="flex flex-col gap-2">
+                            <Button
+                                type="submit"
+                                size="lg"
+                                className="w-full"
+                                loading={enviando}
+                                loadingText="Enviando…"
+                            >
+                                <UploadCloud />
+                                Digitalizar documento
                             </Button>
-                        </Link>
-                        <Button
-                            type="submit"
-                            disabled={
-                                processing || !arquivo || ttds.length === 0
-                            }
-                        >
-                            <CheckCircle2 className="mr-2 h-4 w-4" />
-                            {processing
-                                ? 'Enviando...'
-                                : 'Digitalizar Documento'}
-                        </Button>
-                    </div>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                className="w-full"
+                                asChild
+                            >
+                                <Link href="/documentos">Cancelar</Link>
+                            </Button>
+                        </div>
+                    </aside>
                 </form>
-            </div>
+            </Page>
         </AppLayout>
     );
 }

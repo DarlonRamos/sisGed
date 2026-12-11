@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PedidoInformacao;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -29,17 +30,7 @@ class EsicAdminController extends Controller
         }
 
         if ($request->input('situacao') === 'vencidos') {
-            $query->where(function ($q) {
-                $q->whereDate('prazo_prorrogado', '<', today())
-                    ->orWhere(function ($q2) {
-                        $q2->whereNull('prazo_prorrogado')
-                            ->whereDate('prazo_resposta', '<', today());
-                    });
-            })->whereNotIn('status', [
-                PedidoInformacao::STATUS_RESPONDIDO,
-                PedidoInformacao::STATUS_NEGADO,
-                PedidoInformacao::STATUS_CANCELADO,
-            ]);
+            $this->somenteVencidos($query);
         }
 
         $pedidos = $query->paginate(15)->withQueryString()->through(
@@ -60,6 +51,14 @@ class EsicAdminController extends Controller
 
         return Inertia::render('Esic/Admin/Index', [
             'pedidos' => $pedidos,
+            'totais' => [
+                'geral' => PedidoInformacao::count(),
+                'por_status' => PedidoInformacao::query()
+                    ->selectRaw('status, COUNT(*) as total')
+                    ->groupBy('status')
+                    ->pluck('total', 'status'),
+                'vencidos' => $this->somenteVencidos(PedidoInformacao::query())->count(),
+            ],
             'filtros' => $request->only(['busca', 'status', 'situacao']),
             'status_disponiveis' => [
                 PedidoInformacao::STATUS_RECEBIDO,
@@ -251,6 +250,27 @@ class EsicAdminController extends Controller
         return back()->with('toast', [
             'type' => 'success',
             'message' => 'Negativa registrada.',
+        ]);
+    }
+
+    /**
+     * Pedidos em aberto cujo prazo (prorrogado ou original) já passou.
+     *
+     * @param  Builder<PedidoInformacao>  $query
+     * @return Builder<PedidoInformacao>
+     */
+    private function somenteVencidos($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereDate('prazo_prorrogado', '<', today())
+                ->orWhere(function ($q2) {
+                    $q2->whereNull('prazo_prorrogado')
+                        ->whereDate('prazo_resposta', '<', today());
+                });
+        })->whereNotIn('status', [
+            PedidoInformacao::STATUS_RESPONDIDO,
+            PedidoInformacao::STATUS_NEGADO,
+            PedidoInformacao::STATUS_CANCELADO,
         ]);
     }
 }

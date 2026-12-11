@@ -1,30 +1,40 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import {
+    AlertTriangle,
     ArrowLeft,
-    CheckCircle2,
+    Building2,
+    CalendarClock,
+    CalendarPlus,
     Clock,
+    Globe,
+    Lock,
+    Mail,
+    MessageSquareReply,
+    Phone,
+    Send,
     ShieldAlert,
+    User,
     XCircle,
+    type LucideIcon,
 } from 'lucide-react';
-import AppLayout from '@/layouts/app-layout';
-import { Badge } from '@/components/ui/badge';
+import { useState, type FormEvent } from 'react';
+import { Callout } from '@/components/sis/callout';
+import { ConfirmDialog } from '@/components/sis/confirm-dialog';
+import { Field } from '@/components/sis/form';
+import { Page, PageHeader } from '@/components/sis/page';
+import { StatusPill } from '@/components/sis/status-pill';
+import { Timeline } from '@/components/sis/timeline';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
+import AppLayout from '@/layouts/app-layout';
+import {
+    eventoPedidoEsic,
+    resolverStatus,
+    sigiloPedido,
+    statusPedidoEsic,
+} from '@/lib/status';
+import { cn } from '@/lib/utils';
 import type { BreadcrumbItem } from '@/types';
 
 interface Evento {
@@ -67,34 +77,9 @@ interface Props {
     pode_responder: boolean;
 }
 
-const STATUS_LABEL: Record<string, string> = {
-    RECEBIDO: 'Recebido',
-    EM_ANALISE: 'Em análise',
-    RESPONDIDO: 'Respondido',
-    NEGADO: 'Negado',
-    CANCELADO: 'Cancelado',
-};
-
 export default function Show({ pedido, pode_responder }: Props) {
-    const classificacao = useForm<{
-        sigilo: string;
-        contem_dados_pessoais: boolean;
-    }>({
-        sigilo: pedido.sigilo,
-        contem_dados_pessoais: pedido.contem_dados_pessoais,
-    });
-
-    const prorrogacao = useForm<{ justificativa: string }>({
-        justificativa: '',
-    });
-
-    const resposta = useForm<{ resposta: string }>({ resposta: '' });
-    const negativa = useForm<{ motivo_negativa: string }>({
-        motivo_negativa: '',
-    });
-
     const breadcrumbs: BreadcrumbItem[] = [
-        { title: 'e-SIC', href: '/esic/admin' },
+        { title: 'Pedidos e-SIC', href: '/esic/admin' },
         { title: pedido.protocolo, href: `/esic/admin/${pedido.id}` },
     ];
 
@@ -107,396 +92,573 @@ export default function Show({ pedido, pode_responder }: Props) {
         <AppLayout breadcrumbs={breadcrumbs}>
             <Head title={`e-SIC ${pedido.protocolo}`} />
 
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <Button variant="ghost" size="sm" asChild>
+            <Page size="full" className="max-w-7xl">
+                <PageHeader
+                    icon={MessageSquareReply}
+                    eyebrow={
+                        <span className="font-mono">{pedido.protocolo}</span>
+                    }
+                    title={pedido.assunto}
+                    description={`Recebido em ${pedido.data_pedido ?? '—'}`}
+                    actions={
+                        <Button variant="ghost" asChild>
                             <Link href="/esic/admin">
-                                <ArrowLeft className="mr-2 h-4 w-4" />
+                                <ArrowLeft />
                                 Voltar
                             </Link>
                         </Button>
-                        <h1 className="mt-2 font-mono text-3xl font-bold tracking-tight">
-                            {pedido.protocolo}
-                        </h1>
-                        <p className="text-muted-foreground">
-                            {pedido.assunto}
-                        </p>
-                    </div>
+                    }
+                >
                     <div className="flex flex-wrap gap-2">
-                        <Badge variant="secondary">
-                            {STATUS_LABEL[pedido.status] ?? pedido.status}
-                        </Badge>
+                        <StatusPill
+                            grupo={statusPedidoEsic}
+                            valor={pedido.status}
+                        />
                         {pedido.esta_vencido && (
-                            <Badge variant="destructive">Prazo vencido</Badge>
+                            <StatusPill tom="danger" icone={AlertTriangle}>
+                                Prazo vencido
+                            </StatusPill>
                         )}
-                        {pedido.sigilo === 'RESTRITO' && (
-                            <Badge variant="outline">Sigilo</Badge>
-                        )}
+                        <StatusPill
+                            grupo={sigiloPedido}
+                            valor={pedido.sigilo}
+                        />
                         {pedido.contem_dados_pessoais && (
-                            <Badge variant="outline">LGPD</Badge>
+                            <StatusPill tom="violet" icone={ShieldAlert}>
+                                Dados pessoais (LGPD)
+                            </StatusPill>
                         )}
                     </div>
-                </div>
+                </PageHeader>
 
-                <div className="grid gap-4 lg:grid-cols-3">
-                    <Card className="lg:col-span-2">
-                        <CardHeader>
-                            <CardTitle>Pedido</CardTitle>
-                            <CardDescription>
-                                Recebido em {pedido.data_pedido ?? '—'}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4 text-sm">
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <div>
-                                    <span className="text-muted-foreground block text-xs">
-                                        Solicitante
-                                    </span>
-                                    {pedido.nome_solicitante} (
-                                    {pedido.tipo_pessoa === 'JURIDICA'
-                                        ? 'pessoa jurídica'
-                                        : 'pessoa física'}
-                                    )
-                                </div>
-                                <div>
-                                    <span className="text-muted-foreground block text-xs">
-                                        Contato
-                                    </span>
-                                    {pedido.email}
-                                    {pedido.telefone
-                                        ? ` · ${pedido.telefone}`
-                                        : ''}
-                                    {pedido.cpf ? ` · CPF ${pedido.cpf}` : ''}
-                                </div>
-                                <div>
-                                    <span className="text-muted-foreground block text-xs">
-                                        Prazo original
-                                    </span>
-                                    {pedido.prazo_resposta ?? '—'}
-                                </div>
-                                <div>
-                                    <span className="text-muted-foreground block text-xs">
-                                        Prazo vigente
-                                    </span>
-                                    <span
-                                        className={
-                                            pedido.esta_vencido
-                                                ? 'font-medium text-red-600'
-                                                : ''
+                {pedido.esta_vencido && pode_responder && (
+                    <Callout
+                        tone="danger"
+                        icon={CalendarClock}
+                        title="Prazo legal vencido"
+                    >
+                        O prazo de resposta terminou em {pedido.prazo_vigente}.
+                        A LAI prevê responsabilização pelo atraso; responda ou
+                        negue fundamentadamente o quanto antes.
+                    </Callout>
+                )}
+
+                <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+                    <div className="space-y-6">
+                        <section className="bg-card space-y-5 rounded-2xl border p-5 shadow-sm sm:p-6">
+                            <h2 className="font-semibold">Solicitante</h2>
+                            <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                                <Dado
+                                    icone={
+                                        pedido.tipo_pessoa === 'JURIDICA'
+                                            ? Building2
+                                            : User
+                                    }
+                                    rotulo={
+                                        pedido.tipo_pessoa === 'JURIDICA'
+                                            ? 'Pessoa jurídica'
+                                            : 'Pessoa física'
+                                    }
+                                    valor={pedido.nome_solicitante}
+                                />
+                                <Dado
+                                    icone={Mail}
+                                    rotulo="E-mail"
+                                    valor={
+                                        <a
+                                            href={`mailto:${pedido.email}`}
+                                            className="text-primary hover:underline"
+                                        >
+                                            {pedido.email}
+                                        </a>
+                                    }
+                                />
+                                {pedido.telefone && (
+                                    <Dado
+                                        icone={Phone}
+                                        rotulo="Telefone"
+                                        valor={pedido.telefone}
+                                    />
+                                )}
+                                {pedido.cpf && (
+                                    <Dado
+                                        icone={User}
+                                        rotulo="CPF"
+                                        valor={
+                                            <span className="font-mono">
+                                                {pedido.cpf}
+                                            </span>
                                         }
-                                    >
-                                        {pedido.prazo_vigente ?? '—'}
-                                        {pedido.prorrogado
-                                            ? ' (prorrogado)'
-                                            : ''}
-                                    </span>
-                                </div>
-                            </div>
+                                    />
+                                )}
+                                <Dado
+                                    icone={Clock}
+                                    rotulo="Prazo original"
+                                    valor={pedido.prazo_resposta ?? '—'}
+                                />
+                                <Dado
+                                    icone={CalendarClock}
+                                    rotulo={
+                                        pedido.prorrogado
+                                            ? 'Prazo vigente (prorrogado)'
+                                            : 'Prazo vigente'
+                                    }
+                                    valor={
+                                        <span
+                                            className={cn(
+                                                pedido.esta_vencido &&
+                                                    'text-destructive font-semibold',
+                                            )}
+                                        >
+                                            {pedido.prazo_vigente ?? '—'}
+                                        </span>
+                                    }
+                                />
+                            </dl>
 
                             <div>
-                                <span className="text-muted-foreground block text-xs">
-                                    Descrição
-                                </span>
-                                <p className="whitespace-pre-line">
+                                <p className="text-muted-foreground mb-1 text-xs font-medium tracking-wide uppercase">
+                                    Pedido
+                                </p>
+                                <p className="bg-muted/40 rounded-xl p-4 text-sm whitespace-pre-line">
                                     {pedido.descricao}
                                 </p>
                             </div>
 
+                            {pedido.justificativa_prorrogacao && (
+                                <Callout
+                                    tone="warning"
+                                    icon={CalendarPlus}
+                                    title="Prazo prorrogado"
+                                >
+                                    {pedido.justificativa_prorrogacao}
+                                </Callout>
+                            )}
                             {pedido.resposta && (
-                                <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
-                                    <p className="flex items-center gap-2 font-medium">
-                                        <CheckCircle2 className="h-4 w-4" />
-                                        Resposta enviada
-                                    </p>
-                                    <p className="mt-1 whitespace-pre-line">
+                                <Callout
+                                    tone="success"
+                                    icon={MessageSquareReply}
+                                    title="Resposta enviada"
+                                >
+                                    <p className="whitespace-pre-line">
                                         {pedido.resposta}
                                     </p>
-                                    <p className="mt-1 text-xs">
+                                    <p className="mt-2 text-xs opacity-80">
                                         {pedido.respondido_em} ·{' '}
                                         {pedido.respondido_por}
                                     </p>
-                                </div>
+                                </Callout>
                             )}
-
                             {pedido.motivo_negativa && (
-                                <div className="rounded-md border border-red-200 bg-red-50 p-3 text-red-900">
-                                    <p className="flex items-center gap-2 font-medium">
-                                        <XCircle className="h-4 w-4" />
-                                        Negativa
-                                    </p>
-                                    <p className="mt-1 whitespace-pre-line">
+                                <Callout
+                                    tone="danger"
+                                    icon={XCircle}
+                                    title="Pedido negado"
+                                >
+                                    <p className="whitespace-pre-line">
                                         {pedido.motivo_negativa}
                                     </p>
-                                </div>
+                                </Callout>
                             )}
+                        </section>
 
-                            <div>
-                                <p className="mb-2 flex items-center gap-2 font-medium">
-                                    <Clock className="h-4 w-4" />
-                                    Histórico
-                                </p>
-                                <ol className="border-l pl-4">
-                                    {pedido.eventos.map((evento) => (
-                                        <li
-                                            key={evento.id}
-                                            className="relative pb-4 text-sm last:pb-0"
-                                        >
-                                            <span className="bg-primary absolute top-1.5 -left-[21px] h-2 w-2 rounded-full" />
-                                            <p className="font-medium">
-                                                {evento.tipo}
-                                            </p>
-                                            <p className="text-muted-foreground whitespace-pre-line">
-                                                {evento.descricao}
-                                            </p>
-                                            <p className="text-muted-foreground text-xs">
-                                                {evento.quando}
-                                                {evento.usuario
-                                                    ? ` · ${evento.usuario}`
-                                                    : ''}
-                                            </p>
-                                        </li>
-                                    ))}
-                                </ol>
-                            </div>
-                        </CardContent>
-                    </Card>
+                        <section
+                            className="bg-card rounded-2xl border p-5 shadow-sm sm:p-6"
+                            aria-labelledby="titulo-historico"
+                        >
+                            <h2
+                                id="titulo-historico"
+                                className="mb-5 flex items-center gap-2 font-semibold"
+                            >
+                                <Clock className="size-4" aria-hidden />
+                                Histórico
+                            </h2>
+                            <Timeline
+                                items={pedido.eventos.map((evento) => {
+                                    const def = resolverStatus(
+                                        eventoPedidoEsic,
+                                        evento.tipo,
+                                    );
 
-                    <div className="space-y-4">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2 text-base">
-                                    <ShieldAlert className="h-4 w-4" />
-                                    Sigilo e LGPD
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <form
-                                    onSubmit={(evento) => {
-                                        evento.preventDefault();
-                                        classificacao.patch(
-                                            `/esic/admin/${pedido.id}/classificar`,
-                                            { preserveScroll: true },
-                                        );
-                                    }}
-                                    className="space-y-3"
-                                >
-                                    <div className="space-y-2">
-                                        <Label>Classificação</Label>
-                                        <Select
-                                            value={classificacao.data.sigilo}
-                                            onValueChange={(valor) =>
-                                                classificacao.setData(
-                                                    'sigilo',
-                                                    valor,
-                                                )
-                                            }
-                                        >
-                                            <SelectTrigger>
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="PUBLICO">
-                                                    Público
-                                                </SelectItem>
-                                                <SelectItem value="RESTRITO">
-                                                    Restrito
-                                                </SelectItem>
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                    <label className="flex items-center gap-2 text-sm">
-                                        <input
-                                            type="checkbox"
-                                            className="h-4 w-4"
-                                            checked={
-                                                classificacao.data
-                                                    .contem_dados_pessoais
-                                            }
-                                            onChange={(evento) =>
-                                                classificacao.setData(
-                                                    'contem_dados_pessoais',
-                                                    evento.target.checked,
-                                                )
-                                            }
-                                        />
-                                        Contém dados pessoais (LGPD)
-                                    </label>
-                                    <Button
-                                        type="submit"
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={classificacao.processing}
-                                    >
-                                        Salvar classificação
-                                    </Button>
-                                </form>
-                            </CardContent>
-                        </Card>
-
-                        {pode_responder && (
-                            <>
-                                {podeProrrogar && (
-                                    <Card>
-                                        <CardHeader>
-                                            <CardTitle className="text-base">
-                                                Prorrogar prazo
-                                            </CardTitle>
-                                            <CardDescription>
-                                                Uma única prorrogação de 10
-                                                dias.
-                                            </CardDescription>
-                                        </CardHeader>
-                                        <CardContent>
-                                            <form
-                                                onSubmit={(evento) => {
-                                                    evento.preventDefault();
-                                                    prorrogacao.post(
-                                                        `/esic/admin/${pedido.id}/prorrogar`,
-                                                        {
-                                                            preserveScroll: true,
-                                                        },
-                                                    );
-                                                }}
-                                                className="space-y-3"
-                                            >
-                                                <Textarea
-                                                    rows={3}
-                                                    placeholder="Justificativa da prorrogação"
-                                                    value={
-                                                        prorrogacao.data
-                                                            .justificativa
-                                                    }
-                                                    onChange={(evento) =>
-                                                        prorrogacao.setData(
-                                                            'justificativa',
-                                                            evento.target.value,
-                                                        )
-                                                    }
-                                                />
-                                                {prorrogacao.errors
-                                                    .justificativa && (
-                                                    <p className="text-sm text-red-600">
-                                                        {
-                                                            prorrogacao.errors
-                                                                .justificativa
-                                                        }
-                                                    </p>
-                                                )}
-                                                <Button
-                                                    type="submit"
-                                                    size="sm"
-                                                    disabled={
-                                                        prorrogacao.processing
-                                                    }
-                                                >
-                                                    Prorrogar por 10 dias
-                                                </Button>
-                                            </form>
-                                        </CardContent>
-                                    </Card>
-                                )}
-
-                                <Card>
-                                    <CardHeader>
-                                        <CardTitle className="text-base">
-                                            Responder
-                                        </CardTitle>
-                                    </CardHeader>
-                                    <CardContent>
-                                        <form
-                                            onSubmit={(evento) => {
-                                                evento.preventDefault();
-                                                resposta.post(
-                                                    `/esic/admin/${pedido.id}/responder`,
-                                                    { preserveScroll: true },
-                                                );
-                                            }}
-                                            className="space-y-3"
-                                        >
-                                            <Textarea
-                                                rows={4}
-                                                placeholder="Resposta ao solicitante"
-                                                value={resposta.data.resposta}
-                                                onChange={(evento) =>
-                                                    resposta.setData(
-                                                        'resposta',
-                                                        evento.target.value,
-                                                    )
-                                                }
-                                            />
-                                            {resposta.errors.resposta && (
-                                                <p className="text-sm text-red-600">
-                                                    {resposta.errors.resposta}
-                                                </p>
-                                            )}
-                                            <Button
-                                                type="submit"
-                                                size="sm"
-                                                disabled={resposta.processing}
-                                            >
-                                                Enviar resposta
-                                            </Button>
-                                        </form>
-                                    </CardContent>
-                                </Card>
-
-                                <Card>
-                                    <CardHeader>
-                                        <CardTitle className="text-base">
-                                            Negar acesso
-                                        </CardTitle>
-                                    </CardHeader>
-                                    <CardContent>
-                                        <form
-                                            onSubmit={(evento) => {
-                                                evento.preventDefault();
-                                                negativa.post(
-                                                    `/esic/admin/${pedido.id}/negar`,
-                                                    { preserveScroll: true },
-                                                );
-                                            }}
-                                            className="space-y-3"
-                                        >
-                                            <Textarea
-                                                rows={4}
-                                                placeholder="Motivo legal da negativa"
-                                                value={
-                                                    negativa.data
-                                                        .motivo_negativa
-                                                }
-                                                onChange={(evento) =>
-                                                    negativa.setData(
-                                                        'motivo_negativa',
-                                                        evento.target.value,
-                                                    )
-                                                }
-                                            />
-                                            {negativa.errors
-                                                .motivo_negativa && (
-                                                <p className="text-sm text-red-600">
-                                                    {
-                                                        negativa.errors
-                                                            .motivo_negativa
-                                                    }
-                                                </p>
-                                            )}
-                                            <Button
-                                                type="submit"
-                                                size="sm"
-                                                variant="destructive"
-                                                disabled={negativa.processing}
-                                            >
-                                                Registrar negativa
-                                            </Button>
-                                        </form>
-                                    </CardContent>
-                                </Card>
-                            </>
-                        )}
+                                    return {
+                                        id: evento.id,
+                                        title: def.rotulo,
+                                        icon: def.icone,
+                                        tone: def.tom,
+                                        description: evento.descricao,
+                                        meta: [evento.quando, evento.usuario]
+                                            .filter(Boolean)
+                                            .join(' · '),
+                                    };
+                                })}
+                            />
+                        </section>
                     </div>
+
+                    <aside className="space-y-6 lg:sticky lg:top-20">
+                        <Classificacao pedido={pedido} />
+                        {pode_responder && (
+                            <Tramitacao
+                                pedido={pedido}
+                                podeProrrogar={podeProrrogar}
+                            />
+                        )}
+                    </aside>
+                </div>
+            </Page>
+        </AppLayout>
+    );
+}
+
+function Dado({
+    icone: Icone,
+    rotulo,
+    valor,
+}: {
+    icone: LucideIcon;
+    rotulo: string;
+    valor: React.ReactNode;
+}) {
+    return (
+        <div className="flex gap-3">
+            <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
+                <Icone className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+                <dt className="text-muted-foreground text-xs">{rotulo}</dt>
+                <dd className="truncate font-medium">{valor}</dd>
+            </div>
+        </div>
+    );
+}
+
+/* ------------------------------------------------------------------ */
+
+function Classificacao({ pedido }: { pedido: Pedido }) {
+    const { data, setData, patch, processing, isDirty } = useForm({
+        sigilo: pedido.sigilo,
+        contem_dados_pessoais: pedido.contem_dados_pessoais,
+    });
+
+    const salvar = (e: FormEvent) => {
+        e.preventDefault();
+        patch(`/esic/admin/${pedido.id}/classificar`, { preserveScroll: true });
+    };
+
+    return (
+        <form
+            onSubmit={salvar}
+            className="bg-card space-y-4 rounded-2xl border p-5 shadow-sm"
+        >
+            <div className="flex items-center gap-3">
+                <span className="bg-primary/10 text-primary flex size-9 items-center justify-center rounded-lg">
+                    <ShieldAlert className="size-4.5" aria-hidden />
+                </span>
+                <div>
+                    <h2 className="font-semibold">Sigilo e LGPD</h2>
+                    <p className="text-muted-foreground text-xs">
+                        Classificação da informação
+                    </p>
                 </div>
             </div>
-        </AppLayout>
+
+            <fieldset>
+                <legend className="sr-only">Classificação de sigilo</legend>
+                <div className="grid grid-cols-2 gap-2">
+                    {(
+                        [
+                            {
+                                valor: 'PUBLICO',
+                                rotulo: 'Público',
+                                icone: Globe,
+                            },
+                            {
+                                valor: 'RESTRITO',
+                                rotulo: 'Restrito',
+                                icone: Lock,
+                            },
+                        ] as const
+                    ).map((op) => (
+                        <label key={op.valor} className="cursor-pointer">
+                            <input
+                                type="radio"
+                                name="sigilo"
+                                className="peer sr-only"
+                                checked={data.sigilo === op.valor}
+                                onChange={() => setData('sigilo', op.valor)}
+                            />
+                            <span className="peer-checked:border-primary peer-checked:bg-primary/5 peer-checked:text-primary peer-focus-visible:ring-ring/40 hover:bg-accent flex items-center justify-center gap-2 rounded-lg border-2 px-3 py-2 text-sm font-medium transition-all peer-focus-visible:ring-[3px]">
+                                <op.icone className="size-4" aria-hidden />
+                                {op.rotulo}
+                            </span>
+                        </label>
+                    ))}
+                </div>
+            </fieldset>
+
+            <label className="hover:bg-accent/50 flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm transition-colors">
+                <Checkbox
+                    className="mt-0.5"
+                    checked={data.contem_dados_pessoais}
+                    onCheckedChange={(v) =>
+                        setData('contem_dados_pessoais', v === true)
+                    }
+                />
+                <span>
+                    <span className="block font-medium">
+                        Contém dados pessoais
+                    </span>
+                    <span className="text-muted-foreground text-xs">
+                        Tratamento conforme a LGPD (Lei nº 13.709/2018).
+                    </span>
+                </span>
+            </label>
+
+            <Button
+                type="submit"
+                variant="outline"
+                className="w-full"
+                loading={processing}
+                loadingText="Salvando…"
+                disabled={!isDirty}
+            >
+                Salvar classificação
+            </Button>
+        </form>
+    );
+}
+
+/* ------------------------------------------------------------------ */
+
+type Aba = 'responder' | 'negar' | 'prorrogar';
+
+function Tramitacao({
+    pedido,
+    podeProrrogar,
+}: {
+    pedido: Pedido;
+    podeProrrogar: boolean;
+}) {
+    const [aba, setAba] = useState<Aba>('responder');
+    const [confirmarNegativa, setConfirmarNegativa] = useState(false);
+
+    const resposta = useForm({ resposta: '' });
+    const negativa = useForm({ motivo_negativa: '' });
+    const prorrogacao = useForm({ justificativa: '' });
+
+    const abas: Array<{
+        id: Aba;
+        rotulo: string;
+        icone: LucideIcon;
+        visivel: boolean;
+    }> = [
+        { id: 'responder', rotulo: 'Responder', icone: Send, visivel: true },
+        { id: 'negar', rotulo: 'Negar', icone: XCircle, visivel: true },
+        {
+            id: 'prorrogar',
+            rotulo: 'Prorrogar',
+            icone: CalendarPlus,
+            visivel: podeProrrogar,
+        },
+    ];
+
+    return (
+        <section
+            className="bg-card overflow-hidden rounded-2xl border shadow-sm"
+            aria-labelledby="titulo-tramitacao"
+        >
+            <div className="border-b p-5 pb-4">
+                <h2 id="titulo-tramitacao" className="font-semibold">
+                    Tramitação
+                </h2>
+                <p className="text-muted-foreground text-xs">
+                    Encerre o pedido ou prorrogue o prazo (uma vez, por 10
+                    dias).
+                </p>
+            </div>
+
+            <div
+                role="tablist"
+                aria-label="Ações do pedido"
+                className="bg-muted/40 flex gap-1 border-b p-1.5"
+            >
+                {abas
+                    .filter((a) => a.visivel)
+                    .map((a) => (
+                        <button
+                            key={a.id}
+                            type="button"
+                            role="tab"
+                            id={`aba-${a.id}`}
+                            aria-selected={aba === a.id}
+                            aria-controls={`painel-${a.id}`}
+                            onClick={() => setAba(a.id)}
+                            className={cn(
+                                'focus-visible:ring-ring/40 flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-all outline-none focus-visible:ring-[3px]',
+                                aba === a.id
+                                    ? 'bg-background text-foreground shadow-sm'
+                                    : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            <a.icone className="size-3.5" aria-hidden />
+                            {a.rotulo}
+                        </button>
+                    ))}
+            </div>
+
+            <div className="p-5">
+                {aba === 'responder' && (
+                    <form
+                        id="painel-responder"
+                        role="tabpanel"
+                        aria-labelledby="aba-responder"
+                        className="space-y-4"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            resposta.post(
+                                `/esic/admin/${pedido.id}/responder`,
+                                { preserveScroll: true },
+                            );
+                        }}
+                    >
+                        <Field
+                            label="Resposta ao solicitante"
+                            required
+                            error={resposta.errors.resposta}
+                        >
+                            <Textarea
+                                rows={7}
+                                maxLength={20000}
+                                value={resposta.data.resposta}
+                                onChange={(e) =>
+                                    resposta.setData('resposta', e.target.value)
+                                }
+                                placeholder="Informação solicitada, link ou orientação de onde encontrá-la."
+                            />
+                        </Field>
+                        <Button
+                            type="submit"
+                            variant="success"
+                            className="w-full"
+                            loading={resposta.processing}
+                            loadingText="Enviando…"
+                            disabled={!resposta.data.resposta.trim()}
+                        >
+                            <Send />
+                            Enviar resposta
+                        </Button>
+                    </form>
+                )}
+
+                {aba === 'negar' && (
+                    <form
+                        id="painel-negar"
+                        role="tabpanel"
+                        aria-labelledby="aba-negar"
+                        className="space-y-4"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            setConfirmarNegativa(true);
+                        }}
+                    >
+                        <Field
+                            label="Motivo legal da negativa"
+                            required
+                            error={negativa.errors.motivo_negativa}
+                            hint="Cite o fundamento (ex.: art. 23 da Lei nº 12.527/2011)."
+                        >
+                            <Textarea
+                                rows={6}
+                                maxLength={5000}
+                                value={negativa.data.motivo_negativa}
+                                onChange={(e) =>
+                                    negativa.setData(
+                                        'motivo_negativa',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </Field>
+                        <Button
+                            type="submit"
+                            variant="destructive"
+                            className="w-full"
+                            disabled={!negativa.data.motivo_negativa.trim()}
+                        >
+                            <XCircle />
+                            Negar pedido
+                        </Button>
+                        <ConfirmDialog
+                            open={confirmarNegativa}
+                            onOpenChange={setConfirmarNegativa}
+                            title="Negar o pedido?"
+                            description="O pedido será encerrado e o solicitante verá o motivo informado. Essa decisão pode ser objeto de recurso."
+                            confirmLabel="Negar pedido"
+                            tone="destructive"
+                            loading={negativa.processing}
+                            onConfirm={() =>
+                                negativa.post(
+                                    `/esic/admin/${pedido.id}/negar`,
+                                    {
+                                        preserveScroll: true,
+                                        onFinish: () =>
+                                            setConfirmarNegativa(false),
+                                    },
+                                )
+                            }
+                        />
+                    </form>
+                )}
+
+                {aba === 'prorrogar' && podeProrrogar && (
+                    <form
+                        id="painel-prorrogar"
+                        role="tabpanel"
+                        aria-labelledby="aba-prorrogar"
+                        className="space-y-4"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            prorrogacao.post(
+                                `/esic/admin/${pedido.id}/prorrogar`,
+                                { preserveScroll: true },
+                            );
+                        }}
+                    >
+                        <p className="text-muted-foreground text-sm">
+                            Prorroga o prazo em 10 dias (art. 11, § 2º da LAI).
+                            Só pode ser feito uma vez.
+                        </p>
+                        <Field
+                            label="Justificativa"
+                            required
+                            error={prorrogacao.errors.justificativa}
+                        >
+                            <Textarea
+                                rows={4}
+                                maxLength={2000}
+                                value={prorrogacao.data.justificativa}
+                                onChange={(e) =>
+                                    prorrogacao.setData(
+                                        'justificativa',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </Field>
+                        <Button
+                            type="submit"
+                            variant="outline"
+                            className="w-full"
+                            loading={prorrogacao.processing}
+                            loadingText="Prorrogando…"
+                            disabled={!prorrogacao.data.justificativa.trim()}
+                        >
+                            <CalendarPlus />
+                            Prorrogar por 10 dias
+                        </Button>
+                    </form>
+                )}
+            </div>
+        </section>
     );
 }

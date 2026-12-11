@@ -1,35 +1,36 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { Search } from 'lucide-react';
-import { useState } from 'react';
-import AppLayout from '@/layouts/app-layout';
-import { Badge } from '@/components/ui/badge';
+import { Head, Link } from '@inertiajs/react';
+import {
+    AlarmClock,
+    CheckCircle2,
+    Eye,
+    Inbox,
+    Lock,
+    MessageSquare,
+    SearchX,
+    ShieldAlert,
+    X,
+} from 'lucide-react';
+import {
+    AdvancedFilters,
+    type ChipFiltro,
+} from '@/components/sis/advanced-filters';
+import { DataTable, type Coluna } from '@/components/sis/data-table';
+import { EmptyState } from '@/components/sis/empty-state';
+import { Page, PageHeader } from '@/components/sis/page';
+import type { Paginado } from '@/components/sis/pagination';
+import { StatCard, StatGrid } from '@/components/sis/stat-card';
+import { StatusPill } from '@/components/sis/status-pill';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
+import { useInertiaFilters } from '@/hooks/use-inertia-filters';
+import { useNavigationLoading } from '@/hooks/use-navigation-loading';
+import AppLayout from '@/layouts/app-layout';
+import { formatarNumero } from '@/lib/format';
+import { opcoesDe, statusPedidoEsic } from '@/lib/status';
 import type { BreadcrumbItem } from '@/types';
 
-const breadcrumbs: BreadcrumbItem[] = [{ title: 'e-SIC', href: '/esic/admin' }];
+const breadcrumbs: BreadcrumbItem[] = [
+    { title: 'Pedidos e-SIC', href: '/esic/admin' },
+];
 
 interface Pedido {
     id: number;
@@ -45,225 +46,262 @@ interface Pedido {
     esta_vencido: boolean;
 }
 
-interface Paginado {
-    data: Pedido[];
-    current_page: number;
-    last_page: number;
-    total: number;
-    links: Array<{ url: string | null; label: string; active: boolean }>;
-}
+type Filtros = { busca?: string; status?: string; situacao?: string };
 
 interface Props {
-    pedidos: Paginado;
-    filtros: { busca?: string; status?: string; situacao?: string };
-    status_disponiveis: string[];
+    pedidos: Paginado<Pedido>;
+    filtros: Filtros;
+    totais: {
+        geral: number;
+        por_status: Record<string, number>;
+        vencidos: number;
+    };
 }
 
-const STATUS_LABEL: Record<string, string> = {
-    RECEBIDO: 'Recebido',
-    EM_ANALISE: 'Em análise',
-    RESPONDIDO: 'Respondido',
-    NEGADO: 'Negado',
-    CANCELADO: 'Cancelado',
-};
+export default function Index({ pedidos, filtros: iniciais, totais }: Props) {
+    const carregando = useNavigationLoading();
+    const filtros = useInertiaFilters<Filtros>({
+        url: '/esic/admin',
+        initial: iniciais,
+        debounceKeys: ['busca'],
+    });
+    const v = filtros.values;
 
-export default function Index({ pedidos, filtros, status_disponiveis }: Props) {
-    const [busca, setBusca] = useState(filtros.busca ?? '');
-    const [status, setStatus] = useState(filtros.status ?? 'todos');
-    const [situacao, setSituacao] = useState(filtros.situacao ?? 'todos');
+    const emAberto =
+        (totais.por_status.RECEBIDO ?? 0) + (totais.por_status.EM_ANALISE ?? 0);
 
-    const filtrar = (evento?: React.FormEvent) => {
-        evento?.preventDefault();
-        router.get(
-            '/esic/admin',
-            {
-                busca: busca || undefined,
-                status: status === 'todos' ? undefined : status,
-                situacao: situacao === 'todos' ? undefined : situacao,
-            },
-            { preserveState: true, replace: true },
-        );
-    };
+    const chips = [
+        v.situacao === 'vencidos' && {
+            key: 'vencidos',
+            label: 'Somente vencidos',
+            onRemove: () => filtros.set('situacao', undefined),
+        },
+    ].filter(Boolean) as ChipFiltro[];
+
+    const colunas: Coluna<Pedido>[] = [
+        {
+            key: 'protocolo',
+            header: 'Pedido',
+            primary: true,
+            className: 'max-w-sm',
+            cell: (p) => (
+                <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                        <Link
+                            href={`/esic/admin/${p.id}`}
+                            className="text-primary focus-visible:ring-ring/40 rounded font-mono text-xs font-semibold outline-none hover:underline focus-visible:ring-2"
+                        >
+                            {p.protocolo}
+                        </Link>
+                        {p.sigilo === 'RESTRITO' && (
+                            <Lock
+                                className="size-3.5 text-amber-600"
+                                aria-label="Pedido com sigilo restrito"
+                            />
+                        )}
+                        {p.contem_dados_pessoais && (
+                            <ShieldAlert
+                                className="size-3.5 text-rose-600"
+                                aria-label="Contém dados pessoais (LGPD)"
+                            />
+                        )}
+                    </div>
+                    <p className="line-clamp-1 font-medium">{p.assunto}</p>
+                </div>
+            ),
+        },
+        {
+            key: 'solicitante',
+            header: 'Solicitante',
+            cell: (p) => (
+                <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">
+                        {p.nome_solicitante}
+                    </div>
+                    <div className="text-muted-foreground truncate text-xs">
+                        {p.email}
+                    </div>
+                </div>
+            ),
+        },
+        {
+            key: 'data_pedido',
+            header: 'Recebido em',
+            hideOnTablet: true,
+            cell: (p) => (
+                <span className="text-muted-foreground text-sm tabular-nums">
+                    {p.data_pedido ?? '—'}
+                </span>
+            ),
+        },
+        {
+            key: 'prazo',
+            header: 'Prazo',
+            cell: (p) =>
+                p.esta_vencido ? (
+                    <StatusPill tom="danger" icone={AlarmClock}>
+                        Vencido em {p.prazo_vigente}
+                    </StatusPill>
+                ) : (
+                    <span className="text-sm tabular-nums">
+                        {p.prazo_vigente ?? '—'}
+                    </span>
+                ),
+        },
+        {
+            key: 'status',
+            header: 'Status',
+            cell: (p) => (
+                <StatusPill grupo={statusPedidoEsic} valor={p.status} />
+            ),
+        },
+    ];
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="e-SIC - Gestão de pedidos" />
+            <Head title="Pedidos e-SIC" />
 
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">
-                        📨 e-SIC — Pedidos de acesso
-                    </h1>
-                    <p className="text-muted-foreground">
-                        Acompanhe os pedidos da Lei de Acesso à Informação. O
-                        prazo é de 20 dias, prorrogável por mais 10.
-                    </p>
-                </div>
+            <Page>
+                <PageHeader
+                    icon={MessageSquare}
+                    title="Pedidos de acesso à informação"
+                    description="Atenda os pedidos do e-SIC dentro do prazo da LAI: 20 dias, prorrogáveis por mais 10."
+                />
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Filtros</CardTitle>
-                        <CardDescription>
-                            Busque por protocolo, nome, e-mail ou assunto.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <form
-                            onSubmit={filtrar}
-                            className="grid gap-3 md:grid-cols-4"
+                <StatGrid>
+                    <StatCard
+                        label="Pedidos recebidos"
+                        value={formatarNumero(totais.geral)}
+                        icon={Inbox}
+                        tone="primary"
+                    />
+                    <StatCard
+                        label="Em aberto"
+                        value={formatarNumero(emAberto)}
+                        icon={MessageSquare}
+                        tone="info"
+                        hint="Recebidos ou em análise"
+                    />
+                    <StatCard
+                        label="Prazo vencido"
+                        value={formatarNumero(totais.vencidos)}
+                        icon={AlarmClock}
+                        tone={totais.vencidos > 0 ? 'danger' : 'success'}
+                        hint={
+                            totais.vencidos > 0
+                                ? 'Exigem resposta imediata'
+                                : 'Tudo dentro do prazo'
+                        }
+                    />
+                    <StatCard
+                        label="Respondidos"
+                        value={formatarNumero(
+                            totais.por_status.RESPONDIDO ?? 0,
+                        )}
+                        icon={CheckCircle2}
+                        tone="success"
+                    />
+                </StatGrid>
+
+                <AdvancedFilters
+                    search={{
+                        value: v.busca ?? '',
+                        onChange: (valor) =>
+                            filtros.set('busca', valor || undefined),
+                        placeholder:
+                            'Buscar por protocolo, solicitante, e-mail ou assunto…',
+                        label: 'Buscar pedidos',
+                    }}
+                    quick={{
+                        label: 'Filtrar por status',
+                        value: v.status,
+                        onChange: (valor) => filtros.set('status', valor),
+                        options: opcoesDe(statusPedidoEsic).map((o) => ({
+                            ...o,
+                            tom: statusPedidoEsic[o.valor].tom,
+                            total: totais.por_status[o.valor] ?? 0,
+                        })),
+                    }}
+                    chips={chips}
+                    activeCount={filtros.activeCount}
+                    onClear={filtros.clear}
+                    saved={{
+                        storageKey: 'esic',
+                        current: v,
+                        onApply: filtros.replace,
+                    }}
+                    extra={
+                        <Button
+                            variant={
+                                v.situacao === 'vencidos'
+                                    ? 'destructive'
+                                    : 'outline'
+                            }
+                            aria-pressed={v.situacao === 'vencidos'}
+                            onClick={() =>
+                                filtros.set(
+                                    'situacao',
+                                    v.situacao === 'vencidos'
+                                        ? undefined
+                                        : 'vencidos',
+                                )
+                            }
                         >
-                            <Input
-                                placeholder="Buscar..."
-                                value={busca}
-                                onChange={(evento) =>
-                                    setBusca(evento.target.value)
+                            <AlarmClock />
+                            <span className="hidden sm:inline">Vencidos</span>
+                            {totais.vencidos > 0 && (
+                                <span className="tabular-nums opacity-80">
+                                    {totais.vencidos}
+                                </span>
+                            )}
+                        </Button>
+                    }
+                />
+
+                <DataTable
+                    caption="Pedidos de acesso à informação"
+                    data={pedidos}
+                    columns={colunas}
+                    getRowId={(p) => p.id}
+                    rowHref={(p) => `/esic/admin/${p.id}`}
+                    loading={carregando}
+                    itemLabel="pedidos"
+                    rowClassName={(p) =>
+                        p.esta_vencido ? 'bg-rose-500/[0.04]' : undefined
+                    }
+                    rowActions={(p) => [
+                        {
+                            label: 'Abrir pedido',
+                            icon: Eye,
+                            href: `/esic/admin/${p.id}`,
+                        },
+                    ]}
+                    empty={
+                        filtros.activeCount > 0 ? (
+                            <EmptyState
+                                icon={SearchX}
+                                title="Nenhum pedido encontrado"
+                                description="Ajuste os filtros para ver outros pedidos."
+                                action={
+                                    <Button
+                                        variant="outline"
+                                        onClick={filtros.clear}
+                                    >
+                                        <X />
+                                        Limpar filtros
+                                    </Button>
                                 }
                             />
-                            <Select value={status} onValueChange={setStatus}>
-                                <SelectTrigger>
-                                    <SelectValue placeholder="Status" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="todos">
-                                        Todos os status
-                                    </SelectItem>
-                                    {status_disponiveis.map((item) => (
-                                        <SelectItem key={item} value={item}>
-                                            {STATUS_LABEL[item] ?? item}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <Select
-                                value={situacao}
-                                onValueChange={setSituacao}
-                            >
-                                <SelectTrigger>
-                                    <SelectValue placeholder="Situação" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="todos">
-                                        Todas as situações
-                                    </SelectItem>
-                                    <SelectItem value="vencidos">
-                                        Somente vencidos
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <Button type="submit">
-                                <Search className="mr-2 h-4 w-4" />
-                                Filtrar
-                            </Button>
-                        </form>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Pedidos ({pedidos.total})</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Protocolo</TableHead>
-                                    <TableHead>Solicitante</TableHead>
-                                    <TableHead>Assunto</TableHead>
-                                    <TableHead>Recebido</TableHead>
-                                    <TableHead>Prazo</TableHead>
-                                    <TableHead>Status</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {pedidos.data.length === 0 && (
-                                    <TableRow>
-                                        <TableCell
-                                            colSpan={6}
-                                            className="text-muted-foreground py-8 text-center"
-                                        >
-                                            Nenhum pedido encontrado.
-                                        </TableCell>
-                                    </TableRow>
-                                )}
-                                {pedidos.data.map((pedido) => (
-                                    <TableRow key={pedido.id}>
-                                        <TableCell>
-                                            <Link
-                                                href={`/esic/admin/${pedido.id}`}
-                                                className="font-mono text-sm font-medium hover:underline"
-                                            >
-                                                {pedido.protocolo}
-                                            </Link>
-                                        </TableCell>
-                                        <TableCell>
-                                            <div>{pedido.nome_solicitante}</div>
-                                            <div className="text-muted-foreground text-xs">
-                                                {pedido.email}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="max-w-[260px] truncate">
-                                            {pedido.assunto}
-                                        </TableCell>
-                                        <TableCell>
-                                            {pedido.data_pedido ?? '—'}
-                                        </TableCell>
-                                        <TableCell>
-                                            <span
-                                                className={
-                                                    pedido.esta_vencido
-                                                        ? 'font-medium text-red-600'
-                                                        : ''
-                                                }
-                                            >
-                                                {pedido.prazo_vigente ?? '—'}
-                                            </span>
-                                        </TableCell>
-                                        <TableCell>
-                                            <div className="flex flex-wrap gap-1">
-                                                <Badge variant="secondary">
-                                                    {STATUS_LABEL[
-                                                        pedido.status
-                                                    ] ?? pedido.status}
-                                                </Badge>
-                                                {pedido.sigilo ===
-                                                    'RESTRITO' && (
-                                                    <Badge variant="outline">
-                                                        Sigilo
-                                                    </Badge>
-                                                )}
-                                                {pedido.contem_dados_pessoais && (
-                                                    <Badge variant="outline">
-                                                        LGPD
-                                                    </Badge>
-                                                )}
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-
-                        {pedidos.last_page > 1 && (
-                            <div className="mt-4 flex items-center justify-center gap-1">
-                                {pedidos.links.map((link, index) => (
-                                    <Link
-                                        key={index}
-                                        href={link.url || '#'}
-                                        className={`rounded border px-3 py-1 text-sm ${
-                                            link.active
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'hover:bg-accent'
-                                        } ${!link.url ? 'pointer-events-none opacity-50' : ''}`}
-                                        dangerouslySetInnerHTML={{
-                                            __html: link.label,
-                                        }}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
-            </div>
+                        ) : (
+                            <EmptyState
+                                icon={Inbox}
+                                title="Nenhum pedido recebido"
+                                description="Os pedidos enviados pelo formulário público do e-SIC aparecem aqui."
+                            />
+                        )
+                    }
+                />
+            </Page>
         </AppLayout>
     );
 }

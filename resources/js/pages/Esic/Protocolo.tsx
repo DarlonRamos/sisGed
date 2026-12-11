@@ -1,14 +1,9 @@
 import { Head, Link } from '@inertiajs/react';
-import { CheckCircle2, Search } from 'lucide-react';
-import LaiLayout from '@/layouts/lai-layout';
+import { Check, Copy, PlusCircle, Search } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
+import LaiLayout from '@/layouts/lai-layout';
 
 interface Props {
     protocolo: string;
@@ -21,60 +16,110 @@ export default function Protocolo({
     prazo_resposta,
     data_pedido,
 }: Props) {
+    const [copiado, setCopiado] = useState(false);
+
+    const copiar = async () => {
+        try {
+            await navigator.clipboard.writeText(protocolo);
+            setCopiado(true);
+            toast.success('Protocolo copiado');
+            setTimeout(() => setCopiado(false), 2000);
+        } catch {
+            toast.error('Não foi possível copiar. Anote o número manualmente.');
+        }
+    };
+
     return (
         <LaiLayout>
             <Head title="Pedido registrado" />
 
-            <div className="mx-auto max-w-2xl px-4 py-12">
-                <Card>
-                    <CardHeader className="text-center">
-                        <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
-                        <CardTitle className="mt-3 text-2xl">
-                            Pedido registrado com sucesso
-                        </CardTitle>
-                        <CardDescription>
-                            Guarde o número de protocolo para acompanhar a
-                            resposta.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="bg-muted rounded-lg p-6 text-center">
-                            <div className="text-muted-foreground text-xs uppercase">
-                                Protocolo
-                            </div>
-                            <div className="mt-1 font-mono text-2xl font-bold">
+            <div className="mx-auto max-w-xl px-4 py-12 sm:py-16">
+                <div className="bg-card animate-in-up relative overflow-hidden rounded-3xl border p-6 text-center shadow-lg shadow-indigo-500/10 sm:p-10">
+                    <div
+                        className="pointer-events-none absolute -top-20 left-1/2 size-60 -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl"
+                        aria-hidden
+                    />
+
+                    <span className="relative mx-auto flex size-16 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                        <span
+                            className="absolute inset-0 animate-ping rounded-full bg-emerald-500/20 [animation-iteration-count:2]"
+                            aria-hidden
+                        />
+                        <Check
+                            className="size-8"
+                            strokeWidth={2.5}
+                            aria-hidden
+                        />
+                    </span>
+
+                    <h1
+                        className="mt-5 text-2xl font-bold tracking-tight"
+                        role="status"
+                    >
+                        Pedido registrado com sucesso
+                    </h1>
+                    <p className="text-muted-foreground mt-2 text-sm">
+                        Guarde o número de protocolo: você vai precisar dele (e
+                        do seu e-mail) para acompanhar a resposta.
+                    </p>
+
+                    <div className="bg-muted/60 mt-6 rounded-2xl border border-dashed p-5">
+                        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                            Protocolo
+                        </p>
+                        <div className="mt-1 flex items-center justify-center gap-2">
+                            <span className="font-mono text-2xl font-bold tracking-wider select-all sm:text-3xl">
                                 {protocolo}
-                            </div>
-                        </div>
-
-                        <div className="grid gap-2 text-sm">
-                            <div className="flex justify-between">
-                                <span className="text-muted-foreground">
-                                    Registrado em
-                                </span>
-                                <span>{data_pedido ?? '—'}</span>
-                            </div>
-                            <div className="flex justify-between">
-                                <span className="text-muted-foreground">
-                                    Prazo de resposta
-                                </span>
-                                <span>{prazo_resposta ?? '—'}</span>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap justify-center gap-2">
-                            <Button asChild>
-                                <Link href="/esic/acompanhar">
-                                    <Search className="mr-2 h-4 w-4" />
-                                    Acompanhar pedido
-                                </Link>
-                            </Button>
-                            <Button variant="outline" asChild>
-                                <Link href="/esic">Novo pedido</Link>
+                            </span>
+                            <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                onClick={copiar}
+                                aria-label="Copiar número do protocolo"
+                            >
+                                {copiado ? (
+                                    <Check className="text-emerald-600" />
+                                ) : (
+                                    <Copy />
+                                )}
                             </Button>
                         </div>
-                    </CardContent>
-                </Card>
+                    </div>
+
+                    <dl className="mt-6 grid grid-cols-2 gap-3 text-left text-sm">
+                        <div className="rounded-xl border p-3">
+                            <dt className="text-muted-foreground text-xs">
+                                Registrado em
+                            </dt>
+                            <dd className="mt-0.5 font-medium">
+                                {data_pedido ?? '—'}
+                            </dd>
+                        </div>
+                        <div className="rounded-xl border p-3">
+                            <dt className="text-muted-foreground text-xs">
+                                Prazo de resposta
+                            </dt>
+                            <dd className="mt-0.5 font-medium">
+                                {prazo_resposta ?? '—'}
+                            </dd>
+                        </div>
+                    </dl>
+
+                    <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+                        <Button asChild>
+                            <Link href="/esic/acompanhar">
+                                <Search />
+                                Acompanhar pedido
+                            </Link>
+                        </Button>
+                        <Button variant="outline" asChild>
+                            <Link href="/esic">
+                                <PlusCircle />
+                                Novo pedido
+                            </Link>
+                        </Button>
+                    </div>
+                </div>
             </div>
         </LaiLayout>
     );

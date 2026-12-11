@@ -131,12 +131,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
             $query->whereDate('created_at', '<=', $request->input('data_fim'));
         }
 
-        // Ordenação
-        $ordem = $request->input('ordem', 'desc');
-        $query->orderBy('created_at', $ordem === 'asc' ? 'asc' : 'desc');
+        // Ordenação pelo cabeçalho da tabela (lista fechada de colunas).
+        $colunasOrdenaveis = ['titulo', 'tipo_documental', 'data_hora_digitalizacao', 'tamanho_arquivo', 'status', 'created_at'];
+        $ordenar = in_array($request->input('ordenar'), $colunasOrdenaveis, true)
+            ? $request->input('ordenar')
+            : 'created_at';
+        $ordem = $request->input('ordem', 'desc') === 'asc' ? 'asc' : 'desc';
+        $query->orderBy($ordenar, $ordem)->orderBy('id', $ordem);
 
         // Paginação (mantém os filtros na URL)
-        $documentos = $query->paginate(15)->withQueryString();
+        $porPagina = in_array((int) $request->input('por_pagina'), [10, 15, 25, 50], true)
+            ? (int) $request->input('por_pagina')
+            : 15;
+        $documentos = $query->paginate($porPagina)->withQueryString();
+
+        // Totais do acervo inteiro (pílulas e cards), independentes da página.
+        $totaisPorStatus = DocumentoDigitalizado::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
 
         // Lista de tipos documentais únicos (para o select)
         $tiposDocumentais = DocumentoDigitalizado::distinct()
@@ -148,6 +161,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         return Inertia::render('Documentos/Index', [
             'documentos' => $documentos,
             'tiposDocumentais' => $tiposDocumentais,
+            'totais' => [
+                'geral' => $totaisPorStatus->sum(),
+                'por_status' => $totaisPorStatus,
+                'guarda_permanente' => DocumentoDigitalizado::where('destinacao_final', 'GUARDA_PERMANENTE')->count(),
+            ],
             'filtros' => $request->only([
                 'busca',
                 'status',
@@ -155,10 +173,33 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 'destinacao_final',
                 'data_inicio',
                 'data_fim',
+                'ordenar',
                 'ordem',
+                'por_pagina',
             ]),
         ]);
     })->name('documentos.index')->middleware('permission:documentos.visualizar');
+
+    // Autocomplete da busca de documentos e da busca global (Ctrl+K).
+    Route::get('/documentos/sugestoes', function (Request $request) {
+        $termo = trim((string) $request->input('q'));
+
+        if (mb_strlen($termo) < 2) {
+            return response()->json([]);
+        }
+
+        return response()->json(
+            DocumentoDigitalizado::query()
+                ->where(fn ($q) => $q
+                    ->where('titulo', 'like', "%{$termo}%")
+                    ->orWhere('assunto', 'like', "%{$termo}%")
+                    ->orWhere('tipo_documental', 'like', "%{$termo}%"))
+                ->orderByRaw('CASE WHEN titulo LIKE ? THEN 0 ELSE 1 END', ["{$termo}%"])
+                ->orderByDesc('created_at')
+                ->limit(8)
+                ->get(['id', 'titulo', 'tipo_documental', 'status'])
+        );
+    })->name('documentos.sugestoes')->middleware(['permission:documentos.visualizar', 'throttle:60,1']);
 
     Route::get('/documentos/upload', function () {
         $ttds = TabelaTemporalidade::orderBy('tipo_documental')->get([

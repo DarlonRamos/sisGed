@@ -1,16 +1,14 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { ShieldCheck, UserCog, Users } from 'lucide-react';
-import { useState } from 'react';
-import AppLayout from '@/layouts/app-layout';
-import { Badge } from '@/components/ui/badge';
+import { Check, ShieldAlert, ShieldCheck, UserCog, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AdvancedFilters } from '@/components/sis/advanced-filters';
+import { DataTable, type Coluna } from '@/components/sis/data-table';
+import { EmptyState } from '@/components/sis/empty-state';
+import { Page, PageHeader } from '@/components/sis/page';
+import { StatCard, StatGrid } from '@/components/sis/stat-card';
+import { StatusPill } from '@/components/sis/status-pill';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
 import {
     Select,
     SelectContent,
@@ -18,21 +16,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
+import { useInitials } from '@/hooks/use-initials';
+import AppLayout from '@/layouts/app-layout';
+import { formatarNumero } from '@/lib/format';
 import type { BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Usuários',
-        href: '/usuarios',
-    },
+    { title: 'Usuários', href: '/usuarios' },
 ];
 
 interface Usuario {
@@ -43,12 +33,10 @@ interface Usuario {
     perfil: string | null;
 }
 
-interface Props {
-    usuarios: Usuario[];
-    perfis: string[];
-}
+const SEM_PERFIL = '__sem_perfil';
 
-function LinhaUsuario({
+/** Seletor de perfil com salvar inline e estado de carregamento por linha. */
+function SeletorPerfil({
     usuario,
     perfis,
     ehVoce,
@@ -61,178 +49,258 @@ function LinhaUsuario({
     const [salvando, setSalvando] = useState(false);
     const alterou = perfil !== (usuario.perfil ?? '');
 
-    const salvar = () => {
-        if (!perfil || !alterou) {
-            return;
-        }
-
-        setSalvando(true);
-        router.patch(
-            `/usuarios/${usuario.id}/perfil`,
-            { perfil },
-            {
-                preserveScroll: true,
-                onFinish: () => setSalvando(false),
-            },
+    if (ehVoce) {
+        return (
+            <span className="text-muted-foreground text-xs">
+                Você não pode alterar o próprio perfil
+            </span>
         );
-    };
+    }
 
     return (
-        <TableRow>
-            <TableCell>
-                <div className="font-medium">{usuario.name}</div>
-                <div className="text-muted-foreground text-xs">
-                    {usuario.email}
-                </div>
-            </TableCell>
-            <TableCell>
-                {usuario.perfil ? (
-                    <Badge variant="secondary">{usuario.perfil}</Badge>
-                ) : (
-                    <Badge variant="outline">Sem perfil</Badge>
-                )}
-            </TableCell>
-            <TableCell>
-                <Select
-                    value={perfil || undefined}
-                    onValueChange={setPerfil}
-                    disabled={ehVoce || salvando}
+        <div className="flex items-center gap-2" data-no-row-click>
+            <Select
+                value={perfil || undefined}
+                onValueChange={setPerfil}
+                disabled={salvando}
+            >
+                <SelectTrigger
+                    className="h-9 w-full sm:w-56"
+                    aria-label={`Perfil de ${usuario.name}`}
                 >
-                    <SelectTrigger className="w-[230px]">
-                        <SelectValue placeholder="Escolha um perfil" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {perfis.map((nome) => (
-                            <SelectItem key={nome} value={nome}>
-                                {nome}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-            </TableCell>
-            <TableCell className="text-right">
-                <Button
-                    size="sm"
-                    onClick={salvar}
-                    disabled={ehVoce || salvando || !alterou}
-                >
-                    {salvando ? 'Salvando...' : 'Salvar'}
-                </Button>
-            </TableCell>
-        </TableRow>
+                    <SelectValue placeholder="Escolha um perfil" />
+                </SelectTrigger>
+                <SelectContent>
+                    {perfis.map((nome) => (
+                        <SelectItem key={nome} value={nome}>
+                            {nome}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            <Button
+                size="sm"
+                className="h-9"
+                variant={alterou ? 'default' : 'outline'}
+                disabled={!alterou || !perfil}
+                loading={salvando}
+                aria-label={`Salvar perfil de ${usuario.name}`}
+                onClick={() =>
+                    router.patch(
+                        `/usuarios/${usuario.id}/perfil`,
+                        { perfil },
+                        {
+                            preserveScroll: true,
+                            onStart: () => setSalvando(true),
+                            onFinish: () => setSalvando(false),
+                        },
+                    )
+                }
+            >
+                {!salvando && <Check />}
+                <span className="hidden sm:inline">Salvar</span>
+            </Button>
+        </div>
     );
 }
 
-export default function Index({ usuarios, perfis }: Props) {
-    const { auth } = usePage().props as {
-        auth?: { user?: { id: number } };
-    };
+export default function Index({
+    usuarios,
+    perfis,
+}: {
+    usuarios: Usuario[];
+    perfis: string[];
+}) {
+    const { auth } = usePage().props as { auth?: { user?: { id: number } } };
     const usuarioAtual = auth?.user?.id;
+    const iniciais = useInitials();
+    const [busca, setBusca] = useState('');
+    const [perfilFiltro, setPerfilFiltro] = useState<string | undefined>();
 
-    const semPerfil = usuarios.filter((u) => !u.perfil).length;
+    const contagem = useMemo(() => {
+        const mapa: Record<string, number> = {};
+
+        for (const u of usuarios) {
+            const chave = u.perfil ?? SEM_PERFIL;
+            mapa[chave] = (mapa[chave] ?? 0) + 1;
+        }
+
+        return mapa;
+    }, [usuarios]);
+
+    const filtrados = useMemo(() => {
+        const termo = busca.trim().toLowerCase();
+
+        return usuarios.filter(
+            (u) =>
+                (!perfilFiltro || (u.perfil ?? SEM_PERFIL) === perfilFiltro) &&
+                (!termo ||
+                    `${u.name} ${u.email}`.toLowerCase().includes(termo)),
+        );
+    }, [usuarios, busca, perfilFiltro]);
+
+    const semPerfil = contagem[SEM_PERFIL] ?? 0;
+
+    const colunas: Coluna<Usuario>[] = [
+        {
+            key: 'name',
+            header: 'Usuário',
+            primary: true,
+            sortable: true,
+            sortValue: (u) => u.name,
+            cell: (u) => (
+                <div className="flex min-w-0 items-center gap-3">
+                    <Avatar className="size-9 rounded-full">
+                        <AvatarFallback className="bg-primary/10 text-primary rounded-full text-xs font-semibold">
+                            {iniciais(u.name)}
+                        </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-2 font-semibold">
+                            <span className="truncate">{u.name}</span>
+                            {u.id === usuarioAtual && (
+                                <StatusPill tom="primary" size="sm">
+                                    Você
+                                </StatusPill>
+                            )}
+                        </div>
+                        <div className="text-muted-foreground truncate text-xs">
+                            {u.email}
+                        </div>
+                    </div>
+                </div>
+            ),
+        },
+        {
+            key: 'perfil',
+            header: 'Perfil atual',
+            sortable: true,
+            sortValue: (u) => u.perfil ?? 'zzz',
+            cell: (u) =>
+                u.perfil ? (
+                    <StatusPill tom="info" icone={ShieldCheck}>
+                        {u.perfil}
+                    </StatusPill>
+                ) : (
+                    <StatusPill tom="warning" icone={ShieldAlert}>
+                        Sem perfil
+                    </StatusPill>
+                ),
+        },
+        {
+            key: 'criado_em',
+            header: 'Cadastro',
+            hideOnTablet: true,
+            cell: (u) => (
+                <span className="text-muted-foreground text-sm tabular-nums">
+                    {u.criado_em ?? '—'}
+                </span>
+            ),
+        },
+        {
+            key: 'alterar',
+            header: 'Alterar perfil',
+            hideOnMobile: false,
+            cell: (u) => (
+                <SeletorPerfil
+                    usuario={u}
+                    perfis={perfis}
+                    ehVoce={u.id === usuarioAtual}
+                />
+            ),
+        },
+    ];
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="Usuários e Perfis" />
+            <Head title="Usuários e perfis" />
 
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">
-                        👥 Usuários e Perfis
-                    </h1>
-                    <p className="text-muted-foreground">
-                        Defina o perfil de acesso de cada usuário. Cada usuário
-                        tem um perfil.
-                    </p>
-                </div>
+            <Page>
+                <PageHeader
+                    icon={UserCog}
+                    title="Usuários e perfis"
+                    description="Defina o perfil de acesso de cada pessoa. Cada usuário tem exatamente um perfil."
+                />
 
-                <div className="grid gap-4 md:grid-cols-3">
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Usuários
-                            </CardTitle>
-                            <Users className="text-muted-foreground h-4 w-4" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold">
-                                {usuarios.length}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Contas cadastradas
-                            </p>
-                        </CardContent>
-                    </Card>
+                <StatGrid className="xl:grid-cols-3">
+                    <StatCard
+                        label="Contas cadastradas"
+                        value={formatarNumero(usuarios.length)}
+                        icon={Users}
+                        tone="primary"
+                    />
+                    <StatCard
+                        label="Perfis disponíveis"
+                        value={formatarNumero(perfis.length)}
+                        icon={ShieldCheck}
+                        tone="info"
+                    />
+                    <StatCard
+                        label="Aguardando perfil"
+                        value={formatarNumero(semPerfil)}
+                        icon={ShieldAlert}
+                        tone={semPerfil > 0 ? 'warning' : 'success'}
+                        hint={
+                            semPerfil > 0
+                                ? 'Sem acesso ao acervo até receber um perfil'
+                                : 'Todos com perfil definido'
+                        }
+                    />
+                </StatGrid>
 
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Perfis disponíveis
-                            </CardTitle>
-                            <ShieldCheck className="h-4 w-4 text-blue-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold">
-                                {perfis.length}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Conforme a EDS
-                            </p>
-                        </CardContent>
-                    </Card>
+                <AdvancedFilters
+                    search={{
+                        value: busca,
+                        onChange: setBusca,
+                        placeholder: 'Buscar por nome ou e-mail…',
+                        label: 'Buscar usuários',
+                    }}
+                    quick={{
+                        label: 'Filtrar por perfil',
+                        value: perfilFiltro,
+                        onChange: setPerfilFiltro,
+                        options: [
+                            ...(semPerfil > 0
+                                ? [
+                                      {
+                                          valor: SEM_PERFIL,
+                                          rotulo: 'Sem perfil',
+                                          tom: 'warning' as const,
+                                          total: semPerfil,
+                                      },
+                                  ]
+                                : []),
+                            ...perfis.map((p) => ({
+                                valor: p,
+                                rotulo: p,
+                                total: contagem[p] ?? 0,
+                            })),
+                        ],
+                    }}
+                    activeCount={(busca ? 1 : 0) + (perfilFiltro ? 1 : 0)}
+                    onClear={() => {
+                        setBusca('');
+                        setPerfilFiltro(undefined);
+                    }}
+                />
 
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Sem perfil
-                            </CardTitle>
-                            <UserCog className="h-4 w-4 text-amber-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold">
-                                {semPerfil}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Precisam de atribuição
-                            </p>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Contas de acesso</CardTitle>
-                        <CardDescription>
-                            Você não pode alterar o seu próprio perfil, para
-                            evitar perder o acesso administrativo.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Usuário</TableHead>
-                                    <TableHead>Perfil atual</TableHead>
-                                    <TableHead>Novo perfil</TableHead>
-                                    <TableHead className="text-right">
-                                        Ação
-                                    </TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {usuarios.map((usuario) => (
-                                    <LinhaUsuario
-                                        key={usuario.id}
-                                        usuario={usuario}
-                                        perfis={perfis}
-                                        ehVoce={usuario.id === usuarioAtual}
-                                    />
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
-            </div>
+                <DataTable
+                    caption="Usuários do sistema"
+                    data={filtrados}
+                    columns={colunas}
+                    getRowId={(u) => u.id}
+                    rowClassName={(u) =>
+                        !u.perfil ? 'bg-amber-500/[0.04]' : undefined
+                    }
+                    empty={
+                        <EmptyState
+                            icon={Users}
+                            title="Nenhum usuário encontrado"
+                            description="Revise a busca ou o filtro de perfil."
+                        />
+                    }
+                />
+            </Page>
         </AppLayout>
     );
 }
