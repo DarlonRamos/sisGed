@@ -117,7 +117,7 @@ export default function Upload({ ttds }: Props) {
             if (file.type === 'application/pdf') {
                 setArquivo(file);
                 setErrors((prev) => {
-                    const { arquivo, ...rest } = prev;
+                    const { arquivo: _arquivo, ...rest } = prev;
                     return rest;
                 });
             } else {

@@ -2,7 +2,6 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
     Save,
-    Info,
     Clock,
     ShieldAlert,
     AlertTriangle,

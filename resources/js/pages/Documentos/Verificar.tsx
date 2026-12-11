@@ -2,7 +2,6 @@ import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
     ShieldCheck,
-    ShieldX,
     CheckCircle2,
     XCircle,
     FileText,
@@ -44,7 +43,7 @@ export default function Verificar({ documento, integro, hash_atual }: Props) {
     ];
 
     return (
-        <>
+        <AppLayout breadcrumbs={breadcrumbs}>
             <Head title={`Verificar - ${documento.titulo}`} />
 
             <div className="mx-auto flex h-full max-w-3xl flex-1 flex-col gap-4 p-4">
@@ -167,6 +166,6 @@ export default function Verificar({ documento, integro, hash_atual }: Props) {
                     </Link>
                 </div>
             </div>
-        </>
+        </AppLayout>
     );
 }

@@ -1,4 +1,4 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     FileText,
     Upload,
@@ -9,7 +9,6 @@ import {
     ShieldCheck,
     X,
     Calendar,
-    ArrowUpDown,
 } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
 import AppLayout from '@/layouts/app-layout';

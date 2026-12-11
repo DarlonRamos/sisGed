@@ -43,7 +43,7 @@ Route::post('/editais/{edital}/impugnar', [EliminacaoController::class, 'impugna
 Route::get('/esic', [EsicController::class, 'index'])->name('esic.index');
 Route::post('/esic', [EsicController::class, 'store'])->name('esic.store');
 Route::get('/esic/protocolo/{protocolo}', [EsicController::class, 'protocolo'])->name('esic.protocolo');
-Route::get('/esic/acompanhar', [EsicController::class, 'acompanharForm'])->name('esic.acompanhar');
+Route::get('/esic/acompanhar', [EsicController::class, 'paginaAcompanhar'])->name('esic.acompanhar');
 Route::post('/esic/acompanhar', [EsicController::class, 'acompanhar'])->name('esic.acompanhar.post');
 
 // Rotas autenticadas

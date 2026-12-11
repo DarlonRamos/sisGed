@@ -2,10 +2,8 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import {
     FileText,
     FileCheck,
-    FileX,
     HardDrive,
     TrendingUp,
-    Clock,
     Eye,
     Upload,
 } from 'lucide-react';
@@ -84,8 +82,6 @@ export default function Dashboard({ stats, ultimos_documentos }: Props) {
     };
 
     const totalDigitalizados = stats.por_status['DIGITALIZADO'] || 0;
-    const totalAssinados = stats.por_status['ASSINADO'] || 0;
-    const totalEliminados = stats.por_status['ELIMINADO'] || 0;
     const totalGuardaPermanente =
         stats.por_destinacao['GUARDA_PERMANENTE'] || 0;
 

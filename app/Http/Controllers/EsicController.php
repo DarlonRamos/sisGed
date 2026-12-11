@@ -79,7 +79,7 @@ class EsicController extends Controller
         ]);
     }
 
-    public function acompanharForm(): Response
+    public function paginaAcompanhar(): Response
     {
         return Inertia::render('Esic/Acompanhar', [
             'pedido' => null,
