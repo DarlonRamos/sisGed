@@ -18,12 +18,12 @@ class TabelaTemporalidade extends Model
         'prazo_guarda_intermediaria',
         'destinacao_final', // GUARDA_PERMANENTE ou ELIMINACAO
         'base_legal',
-        'observacoes'
+        'observacoes',
     ];
 
     protected $casts = [
         'prazo_guarda_corrente' => 'integer',
-        'prazo_guarda_intermediaria' => 'integer'
+        'prazo_guarda_intermediaria' => 'integer',
     ];
 
     // Relacionamento: Uma TTD tem vários documentos

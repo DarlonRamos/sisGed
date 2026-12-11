@@ -12,14 +12,14 @@ return new class extends Migration
             $table->id();
             $table->foreignId('documento_digitalizado_id')->constrained('documento_digitalizados')->onDelete('cascade');
             $table->foreignId('usuario_id')->constrained('users')->onDelete('cascade');
-            
+
             $table->string('acao');
             $table->json('detalhes')->nullable();
             $table->string('ip_origem')->nullable();
             $table->string('user_agent')->nullable();
-            
+
             $table->timestamps();
-            
+
             $table->index('documento_digitalizado_id');
             $table->index('usuario_id');
             $table->index('acao');

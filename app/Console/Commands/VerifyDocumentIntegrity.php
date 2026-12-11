@@ -5,7 +5,6 @@ namespace App\Console\Commands;
 use App\Models\DocumentoDigitalizado;
 use App\Models\TrilhaAuditoria;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Storage;
 
 class VerifyDocumentIntegrity extends Command
 {
@@ -29,14 +28,12 @@ class VerifyDocumentIntegrity extends Command
             ->when($tenant && $tenant !== '*', fn ($query) => $query->where('tenant_id', $tenant))
             ->chunkById(200, function ($documentos) use (&$resultados, &$falhas, $registrarAuditoria) {
                 foreach ($documentos as $documento) {
-                    $disco = Storage::disk('public');
-                    $hashAtual = null;
+                    $hashAtual = $documento->hashDoArquivo();
 
-                    if (! $disco->exists($documento->caminho_arquivo)) {
+                    if ($hashAtual === null) {
                         $status = 'ARQUIVO_AUSENTE';
                         $confere = false;
                     } else {
-                        $hashAtual = hash('sha256', $disco->get($documento->caminho_arquivo));
                         $confere = hash_equals((string) $documento->hash_sha256, $hashAtual);
                         $status = $confere ? 'OK' : 'ALTERADO';
                     }

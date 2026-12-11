@@ -64,11 +64,11 @@ class TabelaTemporalidadeController extends Controller
      * Mostra o formulário de edição.
      */
     public function edit(TabelaTemporalidade $ttd)
-        {
-            $ttd->loadCount('documentos');
+    {
+        $ttd->loadCount('documentos');
 
-            return Inertia::render('TabelaTemporalidade/Edit', [
-                'ttd' => $ttd,
+        return Inertia::render('TabelaTemporalidade/Edit', [
+            'ttd' => $ttd,
         ]);
     }
 
@@ -78,7 +78,7 @@ class TabelaTemporalidadeController extends Controller
     public function update(Request $request, TabelaTemporalidade $ttd)
     {
         $validated = $request->validate([
-            'tipo_documental' => 'required|string|max:255|unique:tabela_temporalidades,tipo_documental,' . $ttd->id,
+            'tipo_documental' => 'required|string|max:255|unique:tabela_temporalidades,tipo_documental,'.$ttd->id,
             'prazo_guarda_corrente' => 'required|integer|min:0|max:100',
             'prazo_guarda_intermediaria' => 'required|integer|min:0|max:100',
             'destinacao_final' => 'required|in:GUARDA_PERMANENTE,ELIMINACAO',

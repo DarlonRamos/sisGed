@@ -6,7 +6,6 @@ use App\Models\AssinaturaDocumento;
 use App\Models\DocumentoDigitalizado;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
@@ -23,13 +22,8 @@ class AssinaturaService
      */
     public function hashDoArquivo(DocumentoDigitalizado $documento): string
     {
-        $disco = Storage::disk('public');
-
-        if (! $disco->exists($documento->caminho_arquivo)) {
-            throw new RuntimeException('Arquivo do documento não encontrado no storage.');
-        }
-
-        return hash('sha256', $disco->get($documento->caminho_arquivo));
+        return $documento->hashDoArquivo()
+            ?? throw new RuntimeException('Arquivo do documento não encontrado no storage.');
     }
 
     /**

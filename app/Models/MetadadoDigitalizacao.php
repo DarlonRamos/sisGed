@@ -18,13 +18,13 @@ class MetadadoDigitalizacao extends Model
         'certificado_emissor',
         'data_assinatura',
         'assinado',
-        'metadados_extras' // JSON para metadados adicionais
+        'metadados_extras', // JSON para metadados adicionais
     ];
 
     protected $casts = [
         'assinado' => 'boolean',
         'data_assinatura' => 'datetime',
-        'metadados_extras' => 'array'
+        'metadados_extras' => 'array',
     ];
 
     // Relacionamento inverso

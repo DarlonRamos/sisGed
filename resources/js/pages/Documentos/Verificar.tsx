@@ -1,22 +1,19 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowLeft,
-    ShieldCheck,
-    CheckCircle2,
-    XCircle,
+    Download,
     FileText,
+    RefreshCw,
+    ShieldAlert,
+    ShieldCheck,
 } from 'lucide-react';
-import AppLayout from '@/layouts/app-layout';
+import { useState } from 'react';
+import { Callout } from '@/components/sis/callout';
+import { HashBlock } from '@/components/sis/hash-block';
+import { Page, PageHeader } from '@/components/sis/page';
+import { StatusPill } from '@/components/sis/status-pill';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Separator } from '@/components/ui/separator';
+import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
 
 interface Documento {
@@ -33,139 +30,118 @@ interface Props {
 }
 
 export default function Verificar({ documento, integro, hash_atual }: Props) {
+    const [reverificando, setReverificando] = useState(false);
+
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Documentos', href: '/documentos' },
         { title: documento.titulo, href: `/documentos/${documento.id}` },
         {
-            title: 'Verificar Integridade',
+            title: 'Verificar integridade',
             href: `/documentos/${documento.id}/verificar`,
         },
     ];
 
+    const verificarDeNovo = () =>
+        router.reload({
+            onStart: () => setReverificando(true),
+            onFinish: () => setReverificando(false),
+        });
+
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title={`Verificar - ${documento.titulo}`} />
+            <Head title={`Verificar: ${documento.titulo}`} />
 
-            <div className="mx-auto flex h-full max-w-3xl flex-1 flex-col gap-4 p-4">
-                {/* Header */}
-                <div className="flex items-center gap-4">
-                    <Link href={`/documentos/${documento.id}`}>
-                        <Button variant="outline" size="sm">
-                            <ArrowLeft className="h-4 w-4" />
+            <Page size="narrow">
+                <PageHeader
+                    icon={ShieldCheck}
+                    eyebrow="Verificação de integridade"
+                    title={documento.titulo}
+                    description="O hash SHA-256 do arquivo armazenado foi recalculado agora e comparado com o valor registrado na digitalização."
+                    actions={
+                        <Button variant="outline" asChild>
+                            <Link href={`/documentos/${documento.id}`}>
+                                <ArrowLeft />
+                                Voltar ao documento
+                            </Link>
                         </Button>
-                    </Link>
-                    <div>
-                        <h1 className="text-2xl font-bold tracking-tight">
-                            Verificação de Integridade
-                        </h1>
-                        <p className="text-muted-foreground">
-                            {documento.titulo}
-                        </p>
-                    </div>
-                </div>
+                    }
+                />
 
-                {/* Resultado */}
                 {integro ? (
-                    <Alert className="border-green-200 bg-green-50">
-                        <CheckCircle2 className="h-5 w-5 text-green-600" />
-                        <AlertTitle className="text-lg text-green-800">
-                            ✅ Documento Íntegro
-                        </AlertTitle>
-                        <AlertDescription className="text-green-700">
-                            O hash SHA-256 do arquivo corresponde ao valor
-                            original registrado. O documento não foi alterado
-                            desde a digitalização.
-                        </AlertDescription>
-                    </Alert>
+                    <Callout
+                        tone="success"
+                        size="lg"
+                        icon={ShieldCheck}
+                        title="Documento íntegro"
+                    >
+                        O hash do arquivo corresponde ao valor original. O
+                        documento não foi alterado desde a digitalização.
+                    </Callout>
                 ) : (
-                    <Alert className="border-red-200 bg-red-50">
-                        <XCircle className="h-5 w-5 text-red-600" />
-                        <AlertTitle className="text-lg text-red-800">
-                            ⚠️ Integridade Comprometida
-                        </AlertTitle>
-                        <AlertDescription className="text-red-700">
-                            O hash SHA-256 do arquivo NÃO corresponde ao valor
-                            original. O documento pode ter sido alterado ou
-                            corrompido!
-                        </AlertDescription>
-                    </Alert>
+                    <Callout
+                        tone="danger"
+                        size="lg"
+                        icon={ShieldAlert}
+                        title="Integridade comprometida"
+                    >
+                        O hash do arquivo <strong>não</strong> corresponde ao
+                        valor original. O documento pode ter sido alterado ou
+                        corrompido. Registre a ocorrência e acione o
+                        administrador do sistema.
+                    </Callout>
                 )}
 
-                {/* Detalhes do Hash */}
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                            <ShieldCheck className="h-5 w-5" />
-                            Detalhes da Verificação
-                        </CardTitle>
-                        <CardDescription>
-                            Comparação entre o hash original e o hash atual do
-                            arquivo
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div>
-                            <p className="text-muted-foreground mb-2 text-sm">
-                                🔒 Hash Original (registrado na digitalização)
-                            </p>
-                            <code className="bg-muted block rounded-md p-3 text-xs break-all">
-                                {documento.hash_sha256}
-                            </code>
-                        </div>
+                <section
+                    className="bg-card space-y-5 rounded-2xl border p-5 shadow-sm sm:p-6"
+                    aria-labelledby="titulo-comparacao"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 id="titulo-comparacao" className="font-semibold">
+                            Comparação de hashes
+                        </h2>
+                        <StatusPill
+                            tom={integro ? 'success' : 'danger'}
+                            icone={integro ? ShieldCheck : ShieldAlert}
+                        >
+                            {integro ? 'Hashes idênticos' : 'Hashes diferentes'}
+                        </StatusPill>
+                    </div>
+                    <HashBlock
+                        label="Hash original (registrado na digitalização)"
+                        value={documento.hash_sha256}
+                    />
+                    <HashBlock
+                        label="Hash atual (recalculado agora)"
+                        value={hash_atual}
+                        tone={integro ? 'success' : 'danger'}
+                    />
+                    <p className="text-muted-foreground flex items-center gap-2 text-xs">
+                        <FileText className="size-3.5" aria-hidden />
+                        Arquivo:{' '}
+                        <span className="font-mono">
+                            {documento.caminho_arquivo.split('/').pop()}
+                        </span>
+                    </p>
+                </section>
 
-                        <Separator />
-
-                        <div>
-                            <p className="text-muted-foreground mb-2 text-sm">
-                                🔍 Hash Atual (recalculado agora)
-                            </p>
-                            <code
-                                className={`block rounded-md p-3 text-xs break-all ${
-                                    integro
-                                        ? 'bg-green-50 text-green-800'
-                                        : 'bg-red-50 text-red-800'
-                                }`}
-                            >
-                                {hash_atual}
-                            </code>
-                        </div>
-
-                        <Separator />
-
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-muted-foreground text-sm">
-                                    Resultado
-                                </p>
-                                <p className="font-medium">
-                                    {integro ? '✅ Íntegro' : '❌ Comprometido'}
-                                </p>
-                            </div>
-                            <div className="text-right">
-                                <p className="text-muted-foreground text-sm">
-                                    Arquivo
-                                </p>
-                                <p className="text-xs font-medium">
-                                    {documento.caminho_arquivo.split('/').pop()}
-                                </p>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                {/* Ações */}
-                <div className="flex gap-2">
-                    <Link href={`/documentos/${documento.id}`}>
-                        <Button variant="outline">
-                            <FileText className="mr-2 h-4 w-4" />
-                            Ver Detalhes
-                        </Button>
-                    </Link>
-                    <Link href={`/documentos/${documento.id}/download`}>
-                        <Button>Baixar PDF</Button>
-                    </Link>
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                    <Button
+                        variant="outline"
+                        onClick={verificarDeNovo}
+                        loading={reverificando}
+                        loadingText="Verificando…"
+                    >
+                        <RefreshCw />
+                        Verificar novamente
+                    </Button>
+                    <Button asChild>
+                        <a href={`/documentos/${documento.id}/download`}>
+                            <Download />
+                            Baixar PDF
+                        </a>
+                    </Button>
                 </div>
-            </div>
+            </Page>
         </AppLayout>
     );
 }

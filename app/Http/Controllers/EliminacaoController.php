@@ -8,6 +8,7 @@ use App\Models\ImpugnacaoEliminacao;
 use App\Services\EliminacaoDocumentalService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -197,11 +198,11 @@ class EliminacaoController extends Controller
                 'hash_sha256' => $documento->pivot->hash_sha256,
                 'prazo_guarda_total_anos' => $documento->pivot->prazo_guarda_total_anos,
                 'data_limite_guarda' => $documento->pivot->data_limite_guarda
-                    ? \Illuminate\Support\Carbon::parse($documento->pivot->data_limite_guarda)->format('d/m/Y')
+                    ? Carbon::parse($documento->pivot->data_limite_guarda)->format('d/m/Y')
                     : null,
                 'destruido' => (bool) $documento->pivot->destruido,
                 'destruido_em' => $documento->pivot->destruido_em
-                    ? \Illuminate\Support\Carbon::parse($documento->pivot->destruido_em)->format('d/m/Y H:i')
+                    ? Carbon::parse($documento->pivot->destruido_em)->format('d/m/Y H:i')
                     : null,
             ]),
             'impugnacoes' => $edital->impugnacoes->map(fn (ImpugnacaoEliminacao $impugnacao) => [

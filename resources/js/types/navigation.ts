@@ -14,3 +14,8 @@ export type NavItem = {
     /** Permissão necessária para o item aparecer no menu. */
     permission?: string;
 };
+
+export type NavGroup = {
+    title: string;
+    items: NavItem[];
+};

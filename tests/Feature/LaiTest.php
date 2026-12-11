@@ -22,7 +22,7 @@ class LaiTest extends TestCase
     {
         parent::setUp();
 
-        Storage::fake('public');
+        Storage::fake(DocumentoDigitalizado::DISCO);
     }
 
     /**
@@ -38,7 +38,7 @@ class LaiTest extends TestCase
         $hash = hash('sha256', $conteudo);
         $caminho = 'documentos/'.$hash.'.pdf';
 
-        Storage::disk('public')->put($caminho, $conteudo);
+        Storage::disk(DocumentoDigitalizado::DISCO)->put($caminho, $conteudo);
 
         return DocumentoDigitalizado::create(array_merge([
             'titulo' => 'Ofício de teste',

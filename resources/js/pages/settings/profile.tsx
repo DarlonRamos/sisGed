@@ -1,133 +1,124 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
+import { MailWarning, Save, UserRound } from 'lucide-react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import DeleteUser from '@/components/delete-user';
-import Heading from '@/components/heading';
-import InputError from '@/components/input-error';
+import { Callout } from '@/components/sis/callout';
+import { Field } from '@/components/sis/form';
+import { SectionTitle } from '@/components/sis/page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { edit } from '@/routes/profile';
 import { send } from '@/routes/verification';
 import type { Auth } from '@/types';
 
-type PageProps = {
-    auth?: Auth;
-};
-
 export default function Profile({
     mustVerifyEmail,
     status,
-}: Readonly<{
-    mustVerifyEmail: boolean;
-    status?: string;
-}>) {
-    const { auth } = usePage<PageProps>().props;
+}: Readonly<{ mustVerifyEmail: boolean; status?: string }>) {
+    const { auth } = usePage<{ auth?: Auth }>().props;
     const user = auth?.user;
 
-    // ⚠️ PROTEÇÃO: Se não houver usuário, não renderiza nada
-    // (Essa página só é acessível quando logado, mas protege contra SSR)
+    // Página só acessível autenticado; a guarda evita erro em SSR.
     if (!user) {
         return null;
     }
 
+    const iniciais = user.name
+        .split(' ')
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase())
+        .join('');
+
     return (
         <>
-            <Head title="Profile settings" />
+            <Head title="Perfil" />
 
-            <h1 className="sr-only">Profile settings</h1>
-
-            <div className="space-y-6">
-                <Heading
-                    variant="small"
-                    title="Profile"
-                    description="Update your name and email address"
-                />
+            <section className="bg-card space-y-6 rounded-2xl border p-5 shadow-sm sm:p-6">
+                <div className="flex items-center gap-4">
+                    <span className="from-primary flex size-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br to-violet-500 text-lg font-bold text-white shadow-lg shadow-indigo-500/20">
+                        {iniciais || (
+                            <UserRound className="size-6" aria-hidden />
+                        )}
+                    </span>
+                    <SectionTitle
+                        title="Perfil"
+                        description="Atualize seu nome e endereço de e-mail."
+                    />
+                </div>
 
                 <Form
                     {...ProfileController.update.form()}
-                    options={{
-                        preserveScroll: true,
-                    }}
-                    className="space-y-6"
+                    options={{ preserveScroll: true }}
+                    className="space-y-5"
                 >
-                    {({ processing, errors }) => (
+                    {({ processing, errors, recentlySuccessful }) => (
                         <>
-                            <div className="grid gap-2">
-                                <Label htmlFor="name">Name</Label>
-
+                            <Field label="Nome" required error={errors.name}>
                                 <Input
-                                    id="name"
-                                    className="mt-1 block w-full"
                                     defaultValue={user.name}
                                     name="name"
-                                    required
                                     autoComplete="name"
-                                    placeholder="Full name"
+                                    placeholder="Nome completo"
                                 />
+                            </Field>
 
-                                <InputError
-                                    className="mt-2"
-                                    message={errors.name}
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
-
+                            <Field label="E-mail" required error={errors.email}>
                                 <Input
-                                    id="email"
                                     type="email"
-                                    className="mt-1 block w-full"
                                     defaultValue={user.email}
                                     name="email"
-                                    required
                                     autoComplete="username"
-                                    placeholder="Email address"
+                                    placeholder="nome@orgao.gov.br"
                                 />
-
-                                <InputError
-                                    className="mt-2"
-                                    message={errors.email}
-                                />
-                            </div>
+                            </Field>
 
                             {mustVerifyEmail &&
                                 user.email_verified_at === null && (
-                                    <div>
-                                        <p className="text-muted-foreground -mt-4 text-sm">
-                                            Your email address is unverified.{' '}
-                                            <Link
-                                                href={send()}
-                                                as="button"
-                                                className="text-foreground underline decoration-neutral-300 underline-offset-4 transition-colors duration-300 ease-out hover:decoration-current! dark:decoration-neutral-500"
-                                            >
-                                                Click here to re-send the
-                                                verification email.
-                                            </Link>
-                                        </p>
-
+                                    <Callout
+                                        tone="warning"
+                                        icon={MailWarning}
+                                        title="E-mail não verificado"
+                                    >
+                                        <Link
+                                            href={send()}
+                                            as="button"
+                                            className="font-medium underline underline-offset-4"
+                                        >
+                                            Reenviar o link de verificação
+                                        </Link>
                                         {status ===
                                             'verification-link-sent' && (
-                                            <div className="mt-2 text-sm font-medium text-green-600">
-                                                A new verification link has been
-                                                sent to your email address.
-                                            </div>
+                                            <p className="mt-1 font-medium text-emerald-700 dark:text-emerald-400">
+                                                Um novo link foi enviado para
+                                                seu e-mail.
+                                            </p>
                                         )}
-                                    </div>
+                                    </Callout>
                                 )}
 
-                            <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-3">
                                 <Button
-                                    disabled={processing}
+                                    loading={processing}
+                                    loadingText="Salvando…"
                                     data-test="update-profile-button"
                                 >
-                                    Save
+                                    <Save />
+                                    Salvar
                                 </Button>
+                                <span
+                                    className={`text-sm text-emerald-600 transition-opacity duration-300 dark:text-emerald-400 ${recentlySuccessful ? 'opacity-100' : 'opacity-0'}`}
+                                    aria-live="polite"
+                                >
+                                    {recentlySuccessful
+                                        ? 'Alterações salvas.'
+                                        : ''}
+                                </span>
                             </div>
                         </>
                     )}
                 </Form>
-            </div>
+            </section>
 
             <DeleteUser />
         </>
@@ -135,10 +126,5 @@ export default function Profile({
 }
 
 Profile.layout = {
-    breadcrumbs: [
-        {
-            title: 'Profile settings',
-            href: edit(),
-        },
-    ],
+    breadcrumbs: [{ title: 'Perfil', href: edit() }],
 };

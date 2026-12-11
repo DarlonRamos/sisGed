@@ -10,7 +10,7 @@ import SettingsLayout from '@/layouts/settings/layout';
 
 import './bootstrap';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+const appName = import.meta.env.VITE_APP_NAME || 'SisGed';
 
 function AppWrapper({ children }: { children: React.ReactNode }) {
     useFlashToast();
@@ -51,7 +51,9 @@ void createInertiaApp({
     },
 
     progress: {
-        color: '#4B5563',
+        color: 'oklch(0.585 0.233 277)',
+        delay: 150,
+        showSpinner: false,
     },
 });
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\DocumentoDigitalizado;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,7 +22,7 @@ class RbacTest extends TestCase
     {
         parent::setUp();
 
-        Storage::fake('public');
+        Storage::fake(DocumentoDigitalizado::DISCO);
     }
 
     private function usuarioComPerfil(string $perfil): User

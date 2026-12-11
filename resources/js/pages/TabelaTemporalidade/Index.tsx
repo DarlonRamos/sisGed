@@ -1,33 +1,27 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
-    Plus,
+    Archive,
+    Files,
+    Flame,
     Pencil,
-    Trash2,
+    Plus,
+    SearchX,
     Table2,
-    FileText,
-    Clock,
-    ShieldCheck,
-    AlertTriangle,
+    Trash2,
 } from 'lucide-react';
-import AppLayout from '@/layouts/app-layout';
-import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { AdvancedFilters } from '@/components/sis/advanced-filters';
+import { ConfirmDialog } from '@/components/sis/confirm-dialog';
+import { DataTable, type Coluna } from '@/components/sis/data-table';
+import { EmptyState } from '@/components/sis/empty-state';
+import { Page, PageHeader } from '@/components/sis/page';
+import { StatCard, StatGrid } from '@/components/sis/stat-card';
+import { StatusPill } from '@/components/sis/status-pill';
+import { Button } from '@/components/ui/button';
+import AppLayout from '@/layouts/app-layout';
+import { formatarNumero, pluralizar } from '@/lib/format';
+import { destinacaoFinal } from '@/lib/status';
 import type { BreadcrumbItem } from '@/types';
 
 interface TTD {
@@ -39,298 +33,315 @@ interface TTD {
     base_legal: string | null;
     observacoes: string | null;
     documentos_count: number;
-    created_at: string;
-    updated_at: string;
-}
-
-interface Props {
-    ttds: TTD[];
 }
 
 const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Tabela de Temporalidade',
-        href: '/ttd',
-    },
+    { title: 'Tabela de Temporalidade', href: '/ttd' },
 ];
 
-export default function Index({ ttds }: Props) {
-    const handleDelete = (ttd: TTD) => {
+function normalizar(texto: string) {
+    return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+export default function Index({ ttds }: { ttds: TTD[] }) {
+    const [busca, setBusca] = useState('');
+    const [destinacao, setDestinacao] = useState<string | undefined>();
+    const [excluindo, setExcluindo] = useState<TTD | null>(null);
+    const [processando, setProcessando] = useState(false);
+
+    const filtradas = useMemo(() => {
+        const termo = normalizar(busca.trim());
+
+        return ttds.filter(
+            (t) =>
+                (!destinacao || t.destinacao_final === destinacao) &&
+                (!termo ||
+                    normalizar(
+                        `${t.tipo_documental} ${t.base_legal ?? ''}`,
+                    ).includes(termo)),
+        );
+    }, [ttds, busca, destinacao]);
+
+    const totalDocumentos = ttds.reduce(
+        (soma, t) => soma + t.documentos_count,
+        0,
+    );
+    const permanentes = ttds.filter(
+        (t) => t.destinacao_final === 'GUARDA_PERMANENTE',
+    ).length;
+    const filtrosAtivos = (busca ? 1 : 0) + (destinacao ? 1 : 0);
+
+    const pedirExclusao = (ttd: TTD) => {
         if (ttd.documentos_count > 0) {
-            toast.error('Não é possível excluir', {
-                description: `Existem ${ttd.documentos_count} documento(s) vinculado(s) a esta TTD.`,
+            toast.error('Esta TTD não pode ser excluída', {
+                description: `Há ${pluralizar(ttd.documentos_count, 'documento vinculado', 'documentos vinculados')} a ela.`,
             });
+
             return;
         }
 
-        if (
-            !confirm(
-                `Tem certeza que deseja excluir a TTD "${ttd.tipo_documental}"?\n\nEsta ação não pode ser desfeita.`,
-            )
-        ) {
+        setExcluindo(ttd);
+    };
+
+    const excluir = () => {
+        if (!excluindo) {
             return;
         }
 
-        router.delete(`/ttd/${ttd.id}`, {
+        router.delete(`/ttd/${excluindo.id}`, {
             preserveScroll: true,
+            onStart: () => setProcessando(true),
+            onFinish: () => {
+                setProcessando(false);
+                setExcluindo(null);
+            },
         });
     };
 
-    const totalDocumentos = ttds.reduce(
-        (acc, ttd) => acc + ttd.documentos_count,
-        0,
-    );
-    const totalPermanente = ttds.filter(
-        (t) => t.destinacao_final === 'GUARDA_PERMANENTE',
-    ).length;
-    const totalEliminacao = ttds.filter(
-        (t) => t.destinacao_final === 'ELIMINACAO',
-    ).length;
+    const colunas: Coluna<TTD>[] = [
+        {
+            key: 'tipo_documental',
+            header: 'Tipo documental',
+            primary: true,
+            sortable: true,
+            sortValue: (t) => t.tipo_documental,
+            cell: (t) => (
+                <div className="min-w-0">
+                    <Link
+                        href={`/ttd/${t.id}/edit`}
+                        className="hover:text-primary focus-visible:ring-ring/40 rounded font-semibold transition-colors outline-none focus-visible:ring-2"
+                    >
+                        {t.tipo_documental}
+                    </Link>
+                    {t.base_legal && (
+                        <p className="text-muted-foreground line-clamp-1 text-xs">
+                            {t.base_legal}
+                        </p>
+                    )}
+                </div>
+            ),
+        },
+        {
+            key: 'prazos',
+            header: 'Prazos de guarda',
+            sortable: true,
+            sortValue: (t) =>
+                t.prazo_guarda_corrente + t.prazo_guarda_intermediaria,
+            cell: (t) => (
+                <BarraPrazos
+                    corrente={t.prazo_guarda_corrente}
+                    intermediaria={t.prazo_guarda_intermediaria}
+                />
+            ),
+        },
+        {
+            key: 'destinacao_final',
+            header: 'Destinação final',
+            sortable: true,
+            sortValue: (t) => t.destinacao_final,
+            cell: (t) => (
+                <StatusPill
+                    grupo={destinacaoFinal}
+                    valor={t.destinacao_final}
+                />
+            ),
+        },
+        {
+            key: 'documentos_count',
+            header: 'Documentos',
+            align: 'right',
+            sortable: true,
+            sortValue: (t) => t.documentos_count,
+            cell: (t) => (
+                <span className="text-sm font-medium tabular-nums">
+                    {formatarNumero(t.documentos_count)}
+                </span>
+            ),
+        },
+    ];
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
             <Head title="Tabela de Temporalidade" />
 
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
-                {/* Header */}
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h1 className="text-3xl font-bold tracking-tight">
-                            📋 Tabela de Temporalidade
-                        </h1>
-                        <p className="text-muted-foreground">
-                            Defina prazos e destinação final para cada tipo
-                            documental
-                        </p>
-                    </div>
-                    <Link href="/ttd/create">
-                        <Button size="lg">
-                            <Plus className="mr-2 h-5 w-5" />
-                            Nova TTD
+            <Page>
+                <PageHeader
+                    icon={Table2}
+                    title="Tabela de Temporalidade (TTD)"
+                    description="Prazos de guarda e destinação final de cada tipo documental, conforme a Lei nº 8.159/1991."
+                    actions={
+                        <Button asChild size="lg">
+                            <Link href="/ttd/create">
+                                <Plus />
+                                Nova TTD
+                            </Link>
                         </Button>
-                    </Link>
-                </div>
+                    }
+                />
 
-                {/* Cards de Estatísticas */}
-                <div className="grid gap-4 md:grid-cols-4">
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Tipos Cadastrados
-                            </CardTitle>
-                            <Table2 className="text-muted-foreground h-4 w-4" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold">
-                                {ttds.length}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Tabelas de temporalidade
-                            </p>
-                        </CardContent>
-                    </Card>
+                <StatGrid>
+                    <StatCard
+                        label="Tipos documentais"
+                        value={formatarNumero(ttds.length)}
+                        icon={Table2}
+                        tone="primary"
+                    />
+                    <StatCard
+                        label="Guarda permanente"
+                        value={formatarNumero(permanentes)}
+                        icon={Archive}
+                        tone="violet"
+                    />
+                    <StatCard
+                        label="Passíveis de eliminação"
+                        value={formatarNumero(ttds.length - permanentes)}
+                        icon={Flame}
+                        tone="warning"
+                    />
+                    <StatCard
+                        label="Documentos classificados"
+                        value={formatarNumero(totalDocumentos)}
+                        icon={Files}
+                        tone="info"
+                    />
+                </StatGrid>
 
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Documentos Vinculados
-                            </CardTitle>
-                            <FileText className="h-4 w-4 text-blue-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-blue-600">
-                                {totalDocumentos}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Total de documentos
-                            </p>
-                        </CardContent>
-                    </Card>
+                <AdvancedFilters
+                    search={{
+                        value: busca,
+                        onChange: setBusca,
+                        placeholder:
+                            'Buscar por tipo documental ou base legal…',
+                        label: 'Buscar TTD',
+                    }}
+                    quick={{
+                        label: 'Filtrar por destinação',
+                        allLabel: 'Todas',
+                        value: destinacao,
+                        onChange: setDestinacao,
+                        options: [
+                            {
+                                valor: 'GUARDA_PERMANENTE',
+                                rotulo: 'Guarda permanente',
+                                tom: 'violet',
+                                total: permanentes,
+                            },
+                            {
+                                valor: 'ELIMINACAO',
+                                rotulo: 'Eliminação',
+                                tom: 'warning',
+                                total: ttds.length - permanentes,
+                            },
+                        ],
+                    }}
+                    activeCount={filtrosAtivos}
+                    onClear={() => {
+                        setBusca('');
+                        setDestinacao(undefined);
+                    }}
+                />
 
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Guarda Permanente
-                            </CardTitle>
-                            <ShieldCheck className="h-4 w-4 text-green-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-green-600">
-                                {totalPermanente}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Tipos históricos
-                            </p>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium">
-                                Eliminação
-                            </CardTitle>
-                            <AlertTriangle className="h-4 w-4 text-red-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-red-600">
-                                {totalEliminacao}
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Tipos elimináveis
-                            </p>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                {/* Tabela */}
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Tipos Documentais</CardTitle>
-                        <CardDescription>
-                            {ttds.length === 0
-                                ? 'Nenhuma TTD cadastrada'
-                                : `${ttds.length} tipo(s) documental(is) cadastrado(s)`}
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        {ttds.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center py-12 text-center">
-                                <Table2 className="text-muted-foreground mb-4 h-12 w-12" />
-                                <h3 className="mb-2 text-lg font-semibold">
-                                    Nenhuma TTD cadastrada
-                                </h3>
-                                <p className="text-muted-foreground mb-4">
-                                    Comece criando a primeira Tabela de
-                                    Temporalidade
-                                </p>
-                                <Link href="/ttd/create">
-                                    <Button>
-                                        <Plus className="mr-2 h-4 w-4" />
-                                        Criar TTD
+                <DataTable
+                    caption="Tabelas de temporalidade cadastradas"
+                    data={filtradas}
+                    columns={colunas}
+                    getRowId={(t) => t.id}
+                    rowHref={(t) => `/ttd/${t.id}/edit`}
+                    rowActions={(t) => [
+                        {
+                            label: 'Editar',
+                            icon: Pencil,
+                            href: `/ttd/${t.id}/edit`,
+                        },
+                        {
+                            label: 'Excluir',
+                            icon: Trash2,
+                            destructive: true,
+                            separatorBefore: true,
+                            onSelect: () => pedirExclusao(t),
+                        },
+                    ]}
+                    empty={
+                        ttds.length === 0 ? (
+                            <EmptyState
+                                icon={Table2}
+                                title="Nenhuma TTD cadastrada"
+                                description="Cadastre os tipos documentais do órgão para controlar prazos e destinação do papel."
+                                action={
+                                    <Button asChild>
+                                        <Link href="/ttd/create">
+                                            <Plus />
+                                            Cadastrar primeira TTD
+                                        </Link>
                                     </Button>
-                                </Link>
-                            </div>
+                                }
+                            />
                         ) : (
-                            <div className="rounded-md border">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>
-                                                Tipo Documental
-                                            </TableHead>
-                                            <TableHead className="text-center">
-                                                <div className="flex items-center justify-center gap-1">
-                                                    <Clock className="h-4 w-4" />
-                                                    Corrente
-                                                </div>
-                                            </TableHead>
-                                            <TableHead className="text-center">
-                                                <div className="flex items-center justify-center gap-1">
-                                                    <Clock className="h-4 w-4" />
-                                                    Intermediária
-                                                </div>
-                                            </TableHead>
-                                            <TableHead>
-                                                Destinação Final
-                                            </TableHead>
-                                            <TableHead className="text-center">
-                                                Documentos
-                                            </TableHead>
-                                            <TableHead>Base Legal</TableHead>
-                                            <TableHead className="text-right">
-                                                Ações
-                                            </TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {ttds.map((ttd) => (
-                                            <TableRow key={ttd.id}>
-                                                <TableCell className="font-medium">
-                                                    {ttd.tipo_documental}
-                                                </TableCell>
-                                                <TableCell className="text-center">
-                                                    {ttd.prazo_guarda_corrente}{' '}
-                                                    ano(s)
-                                                </TableCell>
-                                                <TableCell className="text-center">
-                                                    {
-                                                        ttd.prazo_guarda_intermediaria
-                                                    }{' '}
-                                                    ano(s)
-                                                </TableCell>
-                                                <TableCell>
-                                                    {ttd.destinacao_final ===
-                                                    'GUARDA_PERMANENTE' ? (
-                                                        <Badge className="bg-green-100 text-green-800">
-                                                            🛡️ Guarda Permanente
-                                                        </Badge>
-                                                    ) : (
-                                                        <Badge className="bg-red-100 text-red-800">
-                                                            🗑️ Eliminação
-                                                        </Badge>
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="text-center">
-                                                    {ttd.documentos_count >
-                                                    0 ? (
-                                                        <Badge variant="outline">
-                                                            {
-                                                                ttd.documentos_count
-                                                            }
-                                                        </Badge>
-                                                    ) : (
-                                                        <span className="text-muted-foreground">
-                                                            —
-                                                        </span>
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="text-muted-foreground text-sm">
-                                                    {ttd.base_legal || '—'}
-                                                </TableCell>
-                                                <TableCell className="text-right">
-                                                    <div className="flex justify-end gap-2">
-                                                        <Link
-                                                            href={`/ttd/${ttd.id}/edit`}
-                                                        >
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="sm"
-                                                            >
-                                                                <Pencil className="h-4 w-4" />
-                                                            </Button>
-                                                        </Link>
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            onClick={() =>
-                                                                handleDelete(
-                                                                    ttd,
-                                                                )
-                                                            }
-                                                            disabled={
-                                                                ttd.documentos_count >
-                                                                0
-                                                            }
-                                                            title={
-                                                                ttd.documentos_count >
-                                                                0
-                                                                    ? 'Não é possível excluir: há documentos vinculados'
-                                                                    : 'Excluir'
-                                                            }
-                                                        >
-                                                            <Trash2 className="h-4 w-4 text-red-600" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
-            </div>
+                            <EmptyState
+                                icon={SearchX}
+                                title="Nenhuma TTD encontrada"
+                                description="Revise a busca ou o filtro de destinação."
+                            />
+                        )
+                    }
+                />
+            </Page>
+
+            <ConfirmDialog
+                open={excluindo !== null}
+                onOpenChange={(aberto) => !aberto && setExcluindo(null)}
+                tone="destructive"
+                icon={Trash2}
+                title="Excluir esta TTD?"
+                description={
+                    <>
+                        A tabela de{' '}
+                        <strong className="text-foreground">
+                            {excluindo?.tipo_documental}
+                        </strong>{' '}
+                        será removida. Esta ação não pode ser desfeita.
+                    </>
+                }
+                confirmLabel="Excluir TTD"
+                loading={processando}
+                onConfirm={excluir}
+            />
         </AppLayout>
+    );
+}
+
+/** Barra proporcional: fase corrente + intermediária, em anos. */
+function BarraPrazos({
+    corrente,
+    intermediaria,
+}: {
+    corrente: number;
+    intermediaria: number;
+}) {
+    const total = corrente + intermediaria;
+    const pct = total === 0 ? 0 : (corrente / total) * 100;
+
+    return (
+        <div className="w-44 space-y-1.5">
+            <div className="flex items-baseline justify-between text-xs">
+                <span className="text-foreground text-sm font-semibold tabular-nums">
+                    {pluralizar(total, 'ano', 'anos')}
+                </span>
+                <span className="text-muted-foreground tabular-nums">
+                    {corrente} + {intermediaria}
+                </span>
+            </div>
+            <div
+                className="bg-muted flex h-1.5 overflow-hidden rounded-full"
+                role="img"
+                aria-label={`${corrente} anos na fase corrente e ${intermediaria} na intermediária`}
+            >
+                <span
+                    className="bg-primary h-full transition-all duration-500"
+                    style={{ width: `${pct}%` }}
+                />
+                <span className="h-full flex-1 bg-sky-400/70" />
+            </div>
+        </div>
     );
 }

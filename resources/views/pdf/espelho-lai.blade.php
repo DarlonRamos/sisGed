@@ -113,7 +113,7 @@
         <tr>
             <td>
                 <div class="brand">
-                    SisGED
+                    SisGed
                     <small>PORTAL DA TRANSPARÊNCIA — LAI</small>
                 </div>
             </td>
@@ -276,7 +276,7 @@
     <table>
         <tr>
             <td>Gerado em {{ $fmtDataHora($metadados['gerado_em']) }} · {{ $metadados['base_legal'] }}</td>
-            <td class="right">SisGED · Portal LAI</td>
+            <td class="right">SisGed · Portal LAI</td>
         </tr>
     </table>
 </div>

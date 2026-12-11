@@ -1,4 +1,4 @@
-# 📁 SisGED - Sistema de Gestão de Documentos Digitalizados
+# 📁 SisGed - Sistema de Gestão de Documentos Digitalizados
 
 Sistema de gestão de documentos físicos digitalizados com arquitetura multi-tenant, desenvolvido com Laravel 13 e React (Inertia.js).
 
@@ -25,7 +25,7 @@ Sistema de gestão de documentos físicos digitalizados com arquitetura multi-te
 
 ## 📖 Sobre o Projeto
 
-O **SisGED** é uma solução standalone para digitalização, indexação, armazenamento e gestão de documentos físicos, atendendo aos requisitos da **Lei do Governo Digital (Lei nº 14.129/2021)** e do **Decreto nº 10.278/2020**.
+O **SisGed** é uma solução standalone para digitalização, indexação, armazenamento e gestão de documentos físicos, atendendo aos requisitos da **Lei do Governo Digital (Lei nº 14.129/2021)** e do **Decreto nº 10.278/2020**.
 
 ### 🎯 Objetivos
 
@@ -208,7 +208,7 @@ Vite Dev Server: http://localhost:5173
 
 ```bash
 # APP
-APP_NAME=SisGED
+APP_NAME=SisGed
 APP_ENV=local
 APP_DEBUG=true
 APP_URL=http://localhost:8000

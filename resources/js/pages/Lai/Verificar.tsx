@@ -1,29 +1,19 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import {
-    AlertTriangle,
     ArrowLeft,
     Calendar,
-    CheckCircle2,
     Download,
     FileText,
-    Globe,
-    Search,
     ShieldCheck,
     Upload,
-    XCircle,
 } from 'lucide-react';
-import { FormEvent, useRef, useState } from 'react';
-import LaiLayout from '@/layouts/lai-layout';
-import { Badge } from '@/components/ui/badge';
+import { useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { Callout } from '@/components/sis/callout';
+import { HashBlock } from '@/components/sis/hash-block';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
+import LaiLayout from '@/layouts/lai-layout';
+import { formatarDataHora, formatarTamanho } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 interface Documento {
     id: number;
@@ -59,271 +49,268 @@ export default function Verificar({
     documento,
     resultado,
 }: Props) {
-    const fileInput = useRef<HTMLInputElement>(null);
-    const [arquivoNome, setArquivoNome] = useState<string | null>(null);
-
-    const { data, setData, post, processing, errors } = useForm<{
+    const entrada = useRef<HTMLInputElement>(null);
+    const [arrastando, setArrastando] = useState(false);
+    const { data, setData, post, processing, errors, clearErrors } = useForm<{
         arquivo: File | null;
     }>({ arquivo: null });
 
-    const enviar = (event: FormEvent) => {
-        event.preventDefault();
+    const escolher = (arquivo: File | undefined) => {
+        if (!arquivo) return;
+        setData('arquivo', arquivo);
+        clearErrors('arquivo');
+    };
+
+    const soltar = (e: DragEvent) => {
+        e.preventDefault();
+        setArrastando(false);
+        escolher(e.dataTransfer.files?.[0]);
+    };
+
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
         post(`/lai/verificar/${hash}`, {
             forceFormData: true,
             preserveScroll: true,
         });
     };
 
-    const formatarTamanho = (bytes: number) => {
-        if (bytes < 1024) return bytes + ' B';
-        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
-        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
-    };
-
-    const formatarData = (data: string | null) => {
-        if (!data) return '-';
-        return new Date(data).toLocaleDateString('pt-BR', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-        });
-    };
-
     return (
         <LaiLayout>
-            <Head title="Verificação de Autenticidade" />
+            <Head title="Verificação de autenticidade" />
 
-            <div className="mx-auto max-w-3xl px-4 py-8">
+            <div className="animate-in-up mx-auto max-w-3xl space-y-6 px-4 py-8 sm:py-12">
                 <Link
-                    href="/lai"
-                    className="text-muted-foreground hover:text-foreground mb-6 inline-flex items-center gap-1 text-sm"
+                    href="/lai#verificar"
+                    className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 rounded-md text-sm transition-colors"
                 >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ArrowLeft className="size-4" aria-hidden />
                     Voltar ao Portal da Transparência
                 </Link>
 
-                <div className="mb-6 text-center">
-                    <Badge variant="outline" className="mb-3">
-                        <ShieldCheck className="mr-1 h-3 w-3" />
-                        Verificação de autenticidade
-                    </Badge>
-                    <h1 className="text-2xl font-bold tracking-tight">
+                <header className="text-center">
+                    <span className="bg-primary/10 text-primary mx-auto flex size-14 items-center justify-center rounded-2xl">
+                        <ShieldCheck className="size-7" aria-hidden />
+                    </span>
+                    <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">
                         Confira se o arquivo é o original
                     </h1>
-                    <p className="text-muted-foreground mx-auto mt-2 max-w-xl text-sm">
-                        Envie o PDF que você baixou. O Portal calcula o hash
+                    <p className="text-muted-foreground mx-auto mt-2 max-w-xl text-sm text-pretty">
+                        Envie o PDF que você recebeu. O Portal calcula o hash
                         SHA-256 do arquivo e compara com o hash registrado.
                     </p>
-                </div>
+                </header>
 
-                {/* Resultado da verificação */}
+                {/* Resultado da conferência */}
                 {resultado &&
                     (resultado.confere ? (
-                        <Card className="mb-6 border-green-300 bg-green-50 dark:border-green-900 dark:bg-green-950/30">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2 text-green-800 dark:text-green-300">
-                                    <CheckCircle2 className="h-5 w-5" />
-                                    Documento íntegro — hash confere
-                                </CardTitle>
-                                <CardDescription className="text-green-700 dark:text-green-400">
-                                    O arquivo{' '}
-                                    <strong>{resultado.nome_arquivo}</strong> é
-                                    idêntico ao documento original registrado
-                                    neste Portal.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-2">
-                                <p className="text-xs font-semibold uppercase">
-                                    Hash calculado
-                                </p>
-                                <p className="bg-background/60 rounded-md p-2 font-mono text-xs break-all">
-                                    {resultado.hash_calculado}
-                                </p>
-                            </CardContent>
-                        </Card>
+                        <Callout
+                            tone="success"
+                            size="lg"
+                            title="Documento íntegro: o hash confere"
+                        >
+                            <p>
+                                O arquivo{' '}
+                                <strong>{resultado.nome_arquivo}</strong> (
+                                {formatarTamanho(resultado.tamanho_arquivo)}) é
+                                idêntico ao documento original registrado neste
+                                Portal.
+                            </p>
+                            <HashBlock
+                                className="mt-3"
+                                label="Hash calculado"
+                                value={resultado.hash_calculado}
+                                tone="success"
+                            />
+                        </Callout>
                     ) : (
-                        <Card className="mb-6 border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2 text-red-800 dark:text-red-300">
-                                    <XCircle className="h-5 w-5" />
-                                    Hash não confere
-                                </CardTitle>
-                                <CardDescription className="text-red-700 dark:text-red-400">
-                                    O arquivo{' '}
-                                    <strong>
-                                        {resultado.nome_arquivo}
-                                    </strong>{' '}
-                                    não corresponde ao documento original. Ele
-                                    pode ter sido alterado ou ser outro
-                                    documento.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-2">
-                                <p className="text-xs font-semibold uppercase">
-                                    Hash calculado
-                                </p>
-                                <p className="bg-background/60 rounded-md p-2 font-mono text-xs break-all">
-                                    {resultado.hash_calculado}
-                                </p>
-                                <p className="text-xs font-semibold uppercase">
-                                    Hash esperado
-                                </p>
-                                <p className="bg-background/60 rounded-md p-2 font-mono text-xs break-all">
-                                    {hash}
-                                </p>
-                            </CardContent>
-                        </Card>
+                        <Callout
+                            tone="danger"
+                            size="lg"
+                            title="O hash não confere"
+                        >
+                            <p>
+                                O arquivo{' '}
+                                <strong>{resultado.nome_arquivo}</strong> não
+                                corresponde ao documento original. Ele pode ter
+                                sido alterado ou ser outro documento.
+                            </p>
+                            <div className="mt-3 grid gap-3">
+                                <HashBlock
+                                    label="Hash calculado"
+                                    value={resultado.hash_calculado}
+                                    tone="danger"
+                                />
+                                <HashBlock label="Hash esperado" value={hash} />
+                            </div>
+                        </Callout>
                     ))}
 
                 {/* Documento localizado */}
                 {encontrado && documento ? (
-                    <Card className="mb-6">
-                        <CardHeader>
-                            <div className="mb-2 flex items-start justify-between gap-2">
-                                <Badge variant="outline">
-                                    <Globe className="mr-1 h-3 w-3" />
-                                    {documento.tipo_documental}
-                                </Badge>
-                                <Badge className="bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300">
-                                    Documento público
-                                </Badge>
-                            </div>
-                            <CardTitle>{documento.titulo}</CardTitle>
-                            <CardDescription>
+                    <article className="bg-card space-y-4 rounded-2xl border p-5 shadow-sm sm:p-6">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="bg-muted text-muted-foreground rounded-full px-2.5 py-0.5 text-xs font-medium">
+                                {documento.tipo_documental}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                                <ShieldCheck className="size-3" aria-hidden />
+                                Documento público
+                            </span>
+                        </div>
+                        <div>
+                            <h2 className="text-lg font-semibold">
+                                {documento.titulo}
+                            </h2>
+                            <p className="text-muted-foreground text-sm">
                                 {documento.assunto || 'Sem assunto informado'}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div className="text-muted-foreground grid gap-2 text-sm sm:grid-cols-2">
-                                <span className="flex items-center gap-2">
-                                    <Calendar className="h-4 w-4" />
+                            </p>
+                        </div>
+                        <dl className="text-muted-foreground grid gap-2 text-sm sm:grid-cols-2">
+                            <div className="flex items-center gap-2">
+                                <Calendar className="size-4" aria-hidden />
+                                <dt className="sr-only">Digitalizado em</dt>
+                                <dd>
                                     Digitalizado em{' '}
-                                    {formatarData(
+                                    {formatarDataHora(
                                         documento.data_hora_digitalizacao,
                                     )}
-                                </span>
-                                <span className="flex items-center gap-2">
-                                    <FileText className="h-4 w-4" />
+                                </dd>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <FileText className="size-4" aria-hidden />
+                                <dt className="sr-only">Arquivo</dt>
+                                <dd>
                                     {documento.formato_arquivo} ·{' '}
                                     {formatarTamanho(documento.tamanho_arquivo)}
-                                </span>
+                                </dd>
                             </div>
-
-                            <div>
-                                <p className="text-muted-foreground mb-1 text-xs uppercase">
-                                    Hash SHA-256 registrado
-                                </p>
-                                <p className="bg-muted rounded-md p-2 font-mono text-xs break-all">
-                                    {documento.hash_sha256}
-                                </p>
-                            </div>
-
-                            <Separator />
-
+                        </dl>
+                        <HashBlock
+                            label="Hash SHA-256 registrado"
+                            value={documento.hash_sha256}
+                        />
+                        <Button variant="outline" className="w-full" asChild>
                             <a href={`/lai/${documento.id}/download`}>
-                                <Button variant="outline" className="w-full">
-                                    <Download className="mr-2 h-4 w-4" />
-                                    Baixar novamente a cópia autenticada
-                                </Button>
+                                <Download />
+                                Baixar novamente a cópia autenticada
                             </a>
-                        </CardContent>
-                    </Card>
+                        </Button>
+                    </article>
                 ) : (
-                    <Card className="mb-6 border-yellow-300 bg-yellow-50 dark:border-yellow-900 dark:bg-yellow-950/30">
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-yellow-800 dark:text-yellow-300">
-                                <AlertTriangle className="h-5 w-5" />
-                                Hash não localizado no Portal
-                            </CardTitle>
-                            <CardDescription className="text-yellow-700 dark:text-yellow-400">
-                                Não existe documento público com este hash.
-                                Ainda assim, você pode conferir se o arquivo
-                                corresponde ao hash informado na URL.
-                            </CardDescription>
-                        </CardHeader>
-                    </Card>
+                    <Callout
+                        tone="warning"
+                        title="Hash não localizado no Portal"
+                    >
+                        Não existe documento público com este hash. Ainda assim,
+                        você pode conferir se um arquivo corresponde ao hash
+                        informado.
+                        <HashBlock
+                            className="mt-3"
+                            label="Hash informado"
+                            value={hash}
+                        />
+                    </Callout>
                 )}
 
-                {/* Formulário de envio */}
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                            <Search className="h-5 w-5" />
+                {/* Envio do arquivo */}
+                <form
+                    onSubmit={enviar}
+                    className="bg-card space-y-4 rounded-2xl border p-5 shadow-sm sm:p-6"
+                >
+                    <div>
+                        <h2 className="font-semibold">
                             Enviar o PDF para conferência
-                        </CardTitle>
-                        <CardDescription>
-                            O arquivo é processado e descartado: não fica
+                        </h2>
+                        <p className="text-muted-foreground text-sm">
+                            O arquivo é processado e descartado; não fica
                             armazenado no Portal.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <form onSubmit={enviar} className="space-y-4">
-                            <input
-                                ref={fileInput}
-                                type="file"
-                                accept="application/pdf,.pdf"
-                                className="hidden"
-                                onChange={(event) => {
-                                    const arquivo =
-                                        event.target.files?.[0] ?? null;
-                                    setData('arquivo', arquivo);
-                                    setArquivoNome(arquivo?.name ?? null);
-                                }}
-                            />
+                        </p>
+                    </div>
 
-                            <button
-                                type="button"
-                                onClick={() => fileInput.current?.click()}
-                                className="hover:bg-accent flex w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-8 text-center transition-colors"
-                            >
-                                <Upload className="text-muted-foreground h-8 w-8" />
-                                {arquivoNome ? (
-                                    <>
-                                        <span className="text-sm font-medium">
-                                            {arquivoNome}
-                                        </span>
-                                        <span className="text-muted-foreground text-xs">
-                                            Clique para trocar o arquivo
-                                        </span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <span className="text-sm font-medium">
-                                            Selecione o PDF
-                                        </span>
-                                        <span className="text-muted-foreground text-xs">
-                                            Máximo de 50 MB
-                                        </span>
-                                    </>
-                                )}
-                            </button>
-
-                            {errors.arquivo && (
-                                <p className="text-sm text-red-600">
-                                    {errors.arquivo}
-                                </p>
+                    <input
+                        ref={entrada}
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        className="sr-only"
+                        tabIndex={-1}
+                        aria-hidden
+                        onChange={(e) => escolher(e.target.files?.[0])}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => entrada.current?.click()}
+                        onDragEnter={(e) => (
+                            e.preventDefault(),
+                            setArrastando(true)
+                        )}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDragLeave={() => setArrastando(false)}
+                        onDrop={soltar}
+                        aria-invalid={errors.arquivo ? true : undefined}
+                        className={cn(
+                            'focus-visible:ring-ring/40 flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-8 text-center transition-all duration-300 outline-none focus-visible:ring-[3px]',
+                            arrastando
+                                ? 'border-primary bg-primary/5 scale-[1.01]'
+                                : errors.arquivo
+                                  ? 'border-destructive/50'
+                                  : 'hover:border-primary/50 hover:bg-accent/40',
+                        )}
+                    >
+                        <span className="bg-primary/10 text-primary flex size-12 items-center justify-center rounded-xl">
+                            {data.arquivo ? (
+                                <FileText className="size-6" aria-hidden />
+                            ) : (
+                                <Upload className="size-6" aria-hidden />
                             )}
+                        </span>
+                        {data.arquivo ? (
+                            <>
+                                <span className="text-sm font-medium break-all">
+                                    {data.arquivo.name}
+                                </span>
+                                <span className="text-muted-foreground text-xs">
+                                    {formatarTamanho(data.arquivo.size)} ·
+                                    clique para trocar
+                                </span>
+                            </>
+                        ) : (
+                            <>
+                                <span className="text-sm font-medium">
+                                    Arraste o PDF ou clique para selecionar
+                                </span>
+                                <span className="text-muted-foreground text-xs">
+                                    Máximo de 50 MB
+                                </span>
+                            </>
+                        )}
+                    </button>
 
-                            <Button
-                                type="submit"
-                                className="w-full"
-                                disabled={processing || !data.arquivo}
-                            >
-                                <ShieldCheck className="mr-2 h-4 w-4" />
-                                {processing
-                                    ? 'Verificando...'
-                                    : 'Verificar integridade'}
-                            </Button>
-                        </form>
-                    </CardContent>
-                </Card>
+                    {errors.arquivo && (
+                        <p
+                            role="alert"
+                            className="text-destructive text-xs font-medium"
+                        >
+                            {errors.arquivo}
+                        </p>
+                    )}
 
-                <p className="text-muted-foreground mt-6 text-center text-xs">
-                    A conferência é feita pelo hash SHA-256, o mesmo algoritmo
-                    usado no espelho de metadados exigido pelo Decreto nº
-                    10.278/2020.
+                    <Button
+                        type="submit"
+                        size="lg"
+                        className="w-full"
+                        loading={processing}
+                        loadingText="Verificando…"
+                        disabled={!data.arquivo}
+                    >
+                        <ShieldCheck />
+                        Verificar integridade
+                    </Button>
+                </form>
+
+                <p className="text-muted-foreground text-center text-xs">
+                    A conferência usa o hash SHA-256, o mesmo algoritmo do
+                    espelho de metadados exigido pelo Decreto nº 10.278/2020.
                 </p>
             </div>
         </LaiLayout>

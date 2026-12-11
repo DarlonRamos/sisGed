@@ -2,17 +2,24 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Storage;
 
 class DocumentoDigitalizado extends Model
 {
     use HasFactory;
 
     protected $table = 'documento_digitalizados';
+
+    /**
+     * Disco privado onde ficam os PDFs digitalizados (config/filesystems.php).
+     */
+    public const DISCO = 'digitalized_documents';
 
     protected $fillable = [
         'titulo',
@@ -80,6 +87,42 @@ class DocumentoDigitalizado extends Model
      * Regra de publicação do Portal LAI:
      * somente GUARDA_PERMANENTE (destinação) ou ASSINADO (status).
      */
+    public static function disco(): Filesystem
+    {
+        return Storage::disk(self::DISCO);
+    }
+
+    public function arquivoExiste(): bool
+    {
+        return filled($this->caminho_arquivo)
+            && self::disco()->exists($this->caminho_arquivo);
+    }
+
+    /**
+     * SHA-256 do arquivo no storage, calculado em stream (funciona em
+     * disco local e S3 sem carregar o PDF inteiro em memória).
+     * Retorna null se o arquivo não existir.
+     */
+    public function hashDoArquivo(): ?string
+    {
+        if (! $this->arquivoExiste()) {
+            return null;
+        }
+
+        $stream = self::disco()->readStream($this->caminho_arquivo);
+
+        try {
+            $contexto = hash_init('sha256');
+            hash_update_stream($contexto, $stream);
+
+            return hash_final($contexto);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+    }
+
     public function podeSerPublico(): bool
     {
         return $this->destinacao_final === 'GUARDA_PERMANENTE'

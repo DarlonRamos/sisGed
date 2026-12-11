@@ -60,6 +60,36 @@ return [
             'report' => false,
         ],
 
+        /*
+        | Acervo digitalizado (EDS §4.3). Disco PRIVADO: nunca é servido
+        | diretamente pela web; todo acesso passa por rotas com RBAC e
+        | trilha de auditoria. Alterne entre local e S3/MinIO com
+        | DOC_STORAGE_DRIVER no .env.
+        */
+        'digitalized_documents' => env('DOC_STORAGE_DRIVER', 'local') === 's3'
+            ? [
+                'driver' => 's3',
+                'key' => env('AWS_ACCESS_KEY_ID'),
+                'secret' => env('AWS_SECRET_ACCESS_KEY'),
+                'region' => env('AWS_DEFAULT_REGION'),
+                'bucket' => env('AWS_BUCKET'),
+                'url' => env('AWS_URL'),
+                'endpoint' => env('AWS_ENDPOINT'),
+                'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+                'root' => env('STORAGE_TENANT_PREFIX', 'tenants'),
+                'visibility' => 'private',
+                'throw' => true,
+                'report' => false,
+            ]
+            : [
+                'driver' => 'local',
+                'root' => storage_path('app/private/'.env('STORAGE_TENANT_PREFIX', 'tenants')),
+                'visibility' => 'private',
+                'serve' => false,
+                'throw' => true,
+                'report' => false,
+            ],
+
     ],
 
     /*
