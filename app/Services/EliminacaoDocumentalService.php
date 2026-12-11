@@ -8,6 +8,7 @@ use App\Models\EditalEliminacaoDocumento;
 use App\Models\ImpugnacaoEliminacao;
 use App\Models\TrilhaAuditoria;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -118,7 +119,7 @@ class EliminacaoDocumentalService
     /**
      * Documentos temporários com prazo vencido e ainda fora de editais.
      *
-     * @return \Illuminate\Support\Collection<int, DocumentoDigitalizado>
+     * @return Collection<int, DocumentoDigitalizado>
      */
     public function documentosElegiveis()
     {

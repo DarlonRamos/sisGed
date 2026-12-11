@@ -16,9 +16,9 @@ return new class extends Migration
             $table->enum('destinacao_final', ['GUARDA_PERMANENTE', 'ELIMINACAO']);
             $table->string('base_legal')->nullable();
             $table->text('observacoes')->nullable();
-            
+
             $table->timestamps();
-            
+
             $table->index('tipo_documental');
         });
     }

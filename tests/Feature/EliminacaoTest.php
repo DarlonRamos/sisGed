@@ -29,7 +29,7 @@ class EliminacaoTest extends TestCase
     {
         parent::setUp();
 
-        Storage::fake('public');
+        Storage::fake(DocumentoDigitalizado::DISCO);
         $this->seed(RolesAndPermissionsSeeder::class);
 
         $this->service = new EliminacaoDocumentalService;

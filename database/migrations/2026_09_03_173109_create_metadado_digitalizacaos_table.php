@@ -11,16 +11,16 @@ return new class extends Migration
         Schema::create('metadado_digitalizacaos', function (Blueprint $table) {
             $table->id();
             $table->foreignId('documento_digitalizado_id')->constrained('documento_digitalizados')->onDelete('cascade');
-            
+
             $table->string('certificado_assinatura')->nullable();
             $table->string('certificado_emissor')->nullable();
             $table->datetime('data_assinatura')->nullable();
             $table->boolean('assinado')->default(false);
-            
+
             $table->json('metadados_extras')->nullable();
-            
+
             $table->timestamps();
-            
+
             $table->index('documento_digitalizado_id');
             $table->index('assinado');
         });

@@ -24,7 +24,7 @@ class ConformidadeTest extends TestCase
     {
         parent::setUp();
 
-        Storage::fake('public');
+        Storage::fake(DocumentoDigitalizado::DISCO);
     }
 
     /**
@@ -37,7 +37,7 @@ class ConformidadeTest extends TestCase
 
         $hash = hash('sha256', $conteudo);
         $caminho = 'documentos/'.$hash.'.pdf';
-        Storage::disk('public')->put($caminho, $conteudo);
+        Storage::disk(DocumentoDigitalizado::DISCO)->put($caminho, $conteudo);
 
         return DocumentoDigitalizado::create(array_merge([
             'titulo' => 'Documento de conformidade',
@@ -116,7 +116,7 @@ class ConformidadeTest extends TestCase
     {
         $documento = $this->criarDocumento();
 
-        Storage::disk('public')->put(
+        Storage::disk(DocumentoDigitalizado::DISCO)->put(
             $documento->caminho_arquivo,
             self::PDF."conteudo adulterado\n"
         );

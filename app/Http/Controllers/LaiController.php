@@ -10,7 +10,6 @@ use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 use BaconQrCode\Writer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use ZipStream\ZipStream;
@@ -101,11 +100,11 @@ class LaiController extends Controller
             ->where('publico', true)
             ->findOrFail($id);
 
-        $caminho = Storage::disk('public')->path($documento->caminho_arquivo);
-
-        if (! is_file($caminho)) {
+        if (! $documento->arquivoExiste()) {
             abort(404, 'Arquivo original não encontrado.');
         }
+
+        $caminho = $documento->caminho_arquivo;
 
         // Auditoria pública: sem usuário autenticado, origem LAI e IP.
         $this->registrarAuditoria($documento, 'BAIXOU', $request);
@@ -126,17 +125,23 @@ class LaiController extends Controller
         $nomeZip = 'copia-autenticada-'.Str::slug($documento->titulo).'-'.$documento->id.'.zip';
 
         return response()->streamDownload(function () use ($caminho, $espelho, $json, $nomeZip) {
+            $original = DocumentoDigitalizado::disco()->readStream($caminho);
+
             $zip = new ZipStream(
                 outputName: $nomeZip,
                 sendHttpHeaders: false,
                 defaultEnableZeroHeader: false,
             );
 
-            $zip->addFileFromPath(fileName: 'documento.pdf', path: $caminho);
+            $zip->addFileFromStream(fileName: 'documento.pdf', stream: $original);
             $zip->addFile(fileName: 'espelho.pdf', data: $espelho);
             $zip->addFile(fileName: 'metadados.json', data: $json);
 
             $zip->finish();
+
+            if (is_resource($original)) {
+                fclose($original);
+            }
         }, $nomeZip, [
             'Content-Type' => 'application/zip',
             'Cache-Control' => 'no-store, no-cache, must-revalidate',

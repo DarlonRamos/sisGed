@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -66,7 +67,7 @@ class PedidoInformacao extends Model
         return $this->belongsTo(User::class, 'respondido_por_id');
     }
 
-    public function prazoVigente(): ?\Carbon\CarbonInterface
+    public function prazoVigente(): ?CarbonInterface
     {
         return $this->prazo_prorrogado ?? $this->prazo_resposta;
     }

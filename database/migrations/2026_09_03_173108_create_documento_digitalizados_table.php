@@ -16,26 +16,26 @@ return new class extends Migration
             $table->string('localizacao_fisica_original')->nullable();
             $table->string('tipo_documental');
             $table->string('suporte_original')->default('PAPEL');
-            
+
             $table->string('caminho_arquivo');
             $table->string('hash_sha256', 64);
             $table->bigInteger('tamanho_arquivo');
             $table->string('formato_arquivo')->default('PDF/A-1b');
             $table->integer('resolucao_dpi')->default(300);
-            
+
             $table->datetime('data_hora_digitalizacao');
             $table->string('operador_responsavel_cpf', 14);
             $table->string('operador_responsavel_nome');
             $table->string('equipamento_scanner')->nullable();
-            
+
             $table->enum('destinacao_final', ['GUARDA_PERMANENTE', 'GUARDA_TEMPORARIA'])->default('GUARDA_TEMPORARIA');
             $table->enum('status', ['PENDENTE', 'DIGITALIZADO', 'ASSINADO', 'ELIMINADO'])->default('PENDENTE');
-            
+
             $table->string('tenant_id')->nullable();
             $table->foreignId('tabela_temporalidade_id')->nullable()->constrained('tabela_temporalidades')->nullOnDelete();
-            
+
             $table->timestamps();
-            
+
             $table->index('titulo');
             $table->index('tipo_documental');
             $table->index('hash_sha256');

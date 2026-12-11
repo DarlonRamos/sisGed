@@ -15,12 +15,14 @@ class ValidCpf implements ValidationRule
         // Verifica se tem exatamente 11 dígitos
         if (strlen($cpf) !== 11) {
             $fail('O CPF deve ter 11 dígitos.');
+
             return;
         }
 
         // Verifica se todos os dígitos são iguais
         if (preg_match('/^(\d)\1{10}$/', $cpf)) {
             $fail('O CPF informado é inválido (dígitos repetidos).');
+
             return;
         }
 
@@ -33,6 +35,7 @@ class ValidCpf implements ValidationRule
             $d = ((10 * $d) % 11) % 10;
             if ((int) $cpf[$c] !== $d) {
                 $fail('O CPF informado é inválido (dígito verificador incorreto).');
+
                 return;
             }
         }

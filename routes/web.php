@@ -1,22 +1,23 @@
 <?php
 
+use App\Http\Controllers\AssinaturaController;
+use App\Http\Controllers\AuditoriaController;
+use App\Http\Controllers\EliminacaoController;
+use App\Http\Controllers\EsicAdminController;
+use App\Http\Controllers\EsicController;
+use App\Http\Controllers\LaiController;
+use App\Http\Controllers\TabelaTemporalidadeController;
+use App\Http\Controllers\UsuarioController;
 use App\Models\DocumentoDigitalizado;
-use App\Models\TrilhaAuditoria;
 use App\Models\TabelaTemporalidade;
+use App\Models\TrilhaAuditoria;
+use App\Rules\ValidCpf;
+use App\Services\PdfValidationService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-use App\Rules\ValidCpf;
-use App\Http\Controllers\TabelaTemporalidadeController;
-use App\Http\Controllers\AuditoriaController;
-use App\Http\Controllers\LaiController;
-use App\Http\Controllers\AssinaturaController;
-use App\Http\Controllers\UsuarioController;
-use App\Http\Controllers\EliminacaoController;
-use App\Http\Controllers\EsicController;
-use App\Http\Controllers\EsicAdminController;
-use App\Services\PdfValidationService;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 // Rota inicial
@@ -48,44 +49,44 @@ Route::post('/esic/acompanhar', [EsicController::class, 'acompanhar'])->name('es
 
 // Rotas autenticadas
 Route::middleware(['auth', 'verified'])->group(function () {
-    
-Route::get('dashboard', function () {
-    $totalDocumentos = DocumentoDigitalizado::count();
-    
-    $porStatus = DocumentoDigitalizado::selectRaw('status, COUNT(*) as total')
-        ->groupBy('status')
-        ->pluck('total', 'status')
-        ->toArray();
-    
-    $porDestinacao = DocumentoDigitalizado::selectRaw('destinacao_final, COUNT(*) as total')
-        ->groupBy('destinacao_final')
-        ->pluck('total', 'destinacao_final')
-        ->toArray();
-    
-    $porTipo = DocumentoDigitalizado::selectRaw('tipo_documental, COUNT(*) as total')
-        ->groupBy('tipo_documental')
-        ->orderByDesc('total')
-        ->limit(5)
-        ->pluck('total', 'tipo_documental')
-        ->toArray();
-    
-    $ultimosDocumentos = DocumentoDigitalizado::latest()
-        ->limit(5)
-        ->get(['id', 'titulo', 'tipo_documental', 'status', 'created_at']);
-    
-    $tamanhoTotal = DocumentoDigitalizado::sum('tamanho_arquivo');
-    
-    return Inertia::render('dashboard', [
-        'stats' => [
-            'total' => $totalDocumentos,
-            'por_status' => $porStatus,
-            'por_destinacao' => $porDestinacao,
-            'por_tipo' => $porTipo,
-            'tamanho_total' => $tamanhoTotal,
-        ],
-        'ultimos_documentos' => $ultimosDocumentos,
-    ]);
-})->name('dashboard');
+
+    Route::get('dashboard', function () {
+        $totalDocumentos = DocumentoDigitalizado::count();
+
+        $porStatus = DocumentoDigitalizado::selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->toArray();
+
+        $porDestinacao = DocumentoDigitalizado::selectRaw('destinacao_final, COUNT(*) as total')
+            ->groupBy('destinacao_final')
+            ->pluck('total', 'destinacao_final')
+            ->toArray();
+
+        $porTipo = DocumentoDigitalizado::selectRaw('tipo_documental, COUNT(*) as total')
+            ->groupBy('tipo_documental')
+            ->orderByDesc('total')
+            ->limit(5)
+            ->pluck('total', 'tipo_documental')
+            ->toArray();
+
+        $ultimosDocumentos = DocumentoDigitalizado::latest()
+            ->limit(5)
+            ->get(['id', 'titulo', 'tipo_documental', 'status', 'created_at']);
+
+        $tamanhoTotal = DocumentoDigitalizado::sum('tamanho_arquivo');
+
+        return Inertia::render('dashboard', [
+            'stats' => [
+                'total' => $totalDocumentos,
+                'por_status' => $porStatus,
+                'por_destinacao' => $porDestinacao,
+                'por_tipo' => $porTipo,
+                'tamanho_total' => $tamanhoTotal,
+            ],
+            'ultimos_documentos' => $ultimosDocumentos,
+        ]);
+    })->name('dashboard');
 
     // ==========================================
     // DOCUMENTOS DIGITALIZADOS
@@ -100,8 +101,8 @@ Route::get('dashboard', function () {
             $busca = $request->input('busca');
             $query->where(function ($q) use ($busca) {
                 $q->where('titulo', 'like', "%{$busca}%")
-                ->orWhere('assunto', 'like', "%{$busca}%")
-                ->orWhere('operador_responsavel_nome', 'like', "%{$busca}%");
+                    ->orWhere('assunto', 'like', "%{$busca}%")
+                    ->orWhere('operador_responsavel_nome', 'like', "%{$busca}%");
             });
         }
 
@@ -159,7 +160,7 @@ Route::get('dashboard', function () {
         ]);
     })->name('documentos.index')->middleware('permission:documentos.visualizar');
 
-        Route::get('/documentos/upload', function () {
+    Route::get('/documentos/upload', function () {
         $ttds = TabelaTemporalidade::orderBy('tipo_documental')->get([
             'id',
             'tipo_documental',
@@ -173,194 +174,193 @@ Route::get('dashboard', function () {
         ]);
     })->name('documentos.upload')->middleware('permission:documentos.criar');
 
-Route::post('/documentos', function (Request $request) {
-    try {
-        $validated = $request->validate([
-            'arquivo' => 'required|file|mimes:pdf|max:51200',
-            'titulo' => 'required|string|max:255',
-            'assunto' => 'nullable|string',
-            'data_emissao_original_papel' => 'nullable|date',
-            'localizacao_fisica_original' => 'nullable|string|max:255',
-            'tipo_documental' => 'required|string|max:100',
-            'operador_responsavel_cpf' => ['required', 'string', 'max:14', new ValidCpf()],
-            'operador_responsavel_nome' => 'required|string|max:255',
-            'equipamento_scanner' => 'nullable|string|max:100',
-            'resolucao_dpi' => 'nullable|integer|min:300|max:1200',
-            'destinacao_final' => 'required|in:GUARDA_PERMANENTE,GUARDA_TEMPORARIA',
-        ]);
+    Route::post('/documentos', function (Request $request) {
+        try {
+            $validated = $request->validate([
+                'arquivo' => 'required|file|mimes:pdf|max:51200',
+                'titulo' => 'required|string|max:255',
+                'assunto' => 'nullable|string',
+                'data_emissao_original_papel' => 'nullable|date',
+                'localizacao_fisica_original' => 'nullable|string|max:255',
+                'tipo_documental' => 'required|string|max:100',
+                'operador_responsavel_cpf' => ['required', 'string', 'max:14', new ValidCpf],
+                'operador_responsavel_nome' => 'required|string|max:255',
+                'equipamento_scanner' => 'nullable|string|max:100',
+                'resolucao_dpi' => 'nullable|integer|min:300|max:1200',
+                'destinacao_final' => 'required|in:GUARDA_PERMANENTE,GUARDA_TEMPORARIA',
+            ]);
 
-        $arquivo = $request->file('arquivo');
-        $validacaoPdf = app(PdfValidationService::class)->analisar($arquivo->getRealPath());
-        $hash = hash_file('sha256', $arquivo->getRealPath());
-        $nomeArquivo = $hash . '.pdf';
+            $arquivo = $request->file('arquivo');
+            $validacaoPdf = app(PdfValidationService::class)->analisar($arquivo->getRealPath());
+            $hash = hash_file('sha256', $arquivo->getRealPath());
+            $nomeArquivo = $hash.'.pdf';
 
-        $caminhoSalvo = $arquivo->storeAs(
-            'documentos/' . date('Y/m/d'),
-            $nomeArquivo,
-            'public'
-        );
+            $caminhoSalvo = $arquivo->storeAs(
+                'documentos/'.date('Y/m/d'),
+                $nomeArquivo,
+                DocumentoDigitalizado::DISCO
+            );
 
-        $cpfFormatado = preg_replace(
-            '/(\d{3})(\d{3})(\d{3})(\d{2})/',
-            '$1.$2.$3-$4',
-            preg_replace('/[^0-9]/', '', $validated['operador_responsavel_cpf'])
-        );
+            $cpfFormatado = preg_replace(
+                '/(\d{3})(\d{3})(\d{3})(\d{2})/',
+                '$1.$2.$3-$4',
+                preg_replace('/[^0-9]/', '', $validated['operador_responsavel_cpf'])
+            );
 
-        $documento = DocumentoDigitalizado::create([
-            'titulo' => $validated['titulo'],
-            'assunto' => $validated['assunto'] ?? null,
-            'data_emissao_original_papel' => $validated['data_emissao_original_papel'] ?? null,
-            'localizacao_fisica_original' => $validated['localizacao_fisica_original'] ?? null,
-            'tipo_documental' => $validated['tipo_documental'],
-            'suporte_original' => 'PAPEL',
-            'caminho_arquivo' => $caminhoSalvo,
-            'hash_sha256' => $hash,
-            'tamanho_arquivo' => $arquivo->getSize(),
-            'formato_arquivo' => $validacaoPdf['formato'],
-            'resolucao_dpi' => $validated['resolucao_dpi'] ?? 300,
-            'data_hora_digitalizacao' => now(),
-            'operador_responsavel_cpf' => $cpfFormatado,
-            'operador_responsavel_nome' => $validated['operador_responsavel_nome'],
-            'equipamento_scanner' => $validated['equipamento_scanner'] ?? null,
-            'destinacao_final' => $validated['destinacao_final'],
-            'status' => 'DIGITALIZADO',
-            'tenant_id' => 'default',
-        ]);
+            $documento = DocumentoDigitalizado::create([
+                'titulo' => $validated['titulo'],
+                'assunto' => $validated['assunto'] ?? null,
+                'data_emissao_original_papel' => $validated['data_emissao_original_papel'] ?? null,
+                'localizacao_fisica_original' => $validated['localizacao_fisica_original'] ?? null,
+                'tipo_documental' => $validated['tipo_documental'],
+                'suporte_original' => 'PAPEL',
+                'caminho_arquivo' => $caminhoSalvo,
+                'hash_sha256' => $hash,
+                'tamanho_arquivo' => $arquivo->getSize(),
+                'formato_arquivo' => $validacaoPdf['formato'],
+                'resolucao_dpi' => $validated['resolucao_dpi'] ?? 300,
+                'data_hora_digitalizacao' => now(),
+                'operador_responsavel_cpf' => $cpfFormatado,
+                'operador_responsavel_nome' => $validated['operador_responsavel_nome'],
+                'equipamento_scanner' => $validated['equipamento_scanner'] ?? null,
+                'destinacao_final' => $validated['destinacao_final'],
+                'status' => 'DIGITALIZADO',
+                'tenant_id' => 'default',
+            ]);
 
+            TrilhaAuditoria::create([
+                'documento_digitalizado_id' => $documento->id,
+                'usuario_id' => Auth::id(),
+                'acao' => 'CRIOU',
+                'detalhes' => [
+                    'titulo' => $documento->titulo,
+                    'hash' => $hash,
+                    'pdfa' => $validacaoPdf['pdfa'],
+                    'formato' => $validacaoPdf['formato'],
+                ],
+                'ip_origem' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            // ⚠️ Retornar JSON se for requisição AJAX/Axios
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Documento digitalizado com sucesso!',
+                    'documento' => $documento,
+                    'aviso' => $validacaoPdf['pdfa']
+                        ? null
+                        : 'O arquivo não foi identificado como PDF/A. O formato foi registrado como PDF.',
+                ], 201);
+            }
+
+            return redirect()->route('documentos.index')
+                ->with('toast', [
+                    'type' => $validacaoPdf['pdfa'] ? 'success' : 'warning',
+                    'message' => $validacaoPdf['pdfa']
+                        ? 'Documento digitalizado com sucesso!'
+                        : 'Documento salvo, mas não foi identificado como PDF/A. O formato foi registrado como PDF.',
+                ]);
+
+        } catch (ValidationException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'errors' => $e->errors(),
+                ], 422);
+            }
+            throw $e;
+        }
+    })->name('documentos.store')->middleware('permission:documentos.criar');
+
+    // ==========================================
+    // VISUALIZAR DOCUMENTO
+    // ==========================================
+    Route::get('/documentos/{id}', function ($id) {
+        $documento = DocumentoDigitalizado::with(['tabelaTemporalidade', 'assinaturaRecente'])->findOrFail($id);
+
+        // Registrar visualização na auditoria
         TrilhaAuditoria::create([
             'documento_digitalizado_id' => $documento->id,
             'usuario_id' => Auth::id(),
-            'acao' => 'CRIOU',
-            'detalhes' => [
-                'titulo' => $documento->titulo,
-                'hash' => $hash,
-                'pdfa' => $validacaoPdf['pdfa'],
-                'formato' => $validacaoPdf['formato'],
-            ],
-            'ip_origem' => $request->ip(),
-            'user_agent' => $request->userAgent(),
+            'acao' => 'VISUALIZOU',
+            'ip_origem' => request()->ip(),
+            'user_agent' => request()->userAgent(),
         ]);
 
-        // ⚠️ Retornar JSON se for requisição AJAX/Axios
-        if ($request->expectsJson() || $request->ajax()) {
-            return response()->json([
-                'success' => true,
-                'message' => 'Documento digitalizado com sucesso!',
-                'documento' => $documento,
-                'aviso' => $validacaoPdf['pdfa']
-                    ? null
-                    : 'O arquivo não foi identificado como PDF/A. O formato foi registrado como PDF.',
-            ], 201);
-        }
-
-        return redirect()->route('documentos.index')
-    ->with('toast', [
-        'type' => $validacaoPdf['pdfa'] ? 'success' : 'warning',
-        'message' => $validacaoPdf['pdfa']
-            ? 'Documento digitalizado com sucesso!'
-            : 'Documento salvo, mas não foi identificado como PDF/A. O formato foi registrado como PDF.',
-    ]);
-
-    } catch (\Illuminate\Validation\ValidationException $e) {
-        if ($request->expectsJson() || $request->ajax()) {
-            return response()->json([
-                'success' => false,
-                'errors' => $e->errors(),
-            ], 422);
-        }
-        throw $e;
-    }
-})->name('documentos.store')->middleware('permission:documentos.criar');
-
-        // ==========================================
-    // VISUALIZAR DOCUMENTO
-    // ==========================================
-Route::get('/documentos/{id}', function ($id) {
-    $documento = DocumentoDigitalizado::with(['tabelaTemporalidade', 'assinaturaRecente'])->findOrFail($id);
-    
-    // Registrar visualização na auditoria
-    TrilhaAuditoria::create([
-        'documento_digitalizado_id' => $documento->id,
-        'usuario_id' => Auth::id(),
-        'acao' => 'VISUALIZOU',
-        'ip_origem' => request()->ip(),
-        'user_agent' => request()->userAgent(),
-    ]);
-    
-    return Inertia::render('Documentos/Show', [
-        'documento' => $documento,
-        'assinatura' => $documento->assinaturaRecente,
-    ]);
-})->name('documentos.show')->middleware('permission:documentos.visualizar');
+        return Inertia::render('Documentos/Show', [
+            'documento' => $documento,
+            'assinatura' => $documento->assinaturaRecente,
+        ]);
+    })->name('documentos.show')->middleware('permission:documentos.visualizar');
 
     // ==========================================
     // DOWNLOAD DO ARQUIVO
     // ==========================================
-Route::get('/documentos/{id}/download', function ($id) {
-    $documento = DocumentoDigitalizado::findOrFail($id);
-    
-    if (!Storage::disk('public')->exists($documento->caminho_arquivo)) {
-        abort(404, 'Arquivo não encontrado');
-    }
-    
-    // Registrar download na auditoria
-    TrilhaAuditoria::create([
-        'documento_digitalizado_id' => $documento->id,
-        'usuario_id' => Auth::id(),
-        'acao' => 'BAIXOU',
-        'ip_origem' => request()->ip(),
-        'user_agent' => request()->userAgent(),
-    ]);
-    
-    // Nome amigável para o download
-    $nomeArquivo = \Illuminate\Support\Str::slug($documento->titulo) . '.pdf';
-    $caminhoCompleto = Storage::disk('public')->path($documento->caminho_arquivo);
-    
-    // Força o download
-    return response()->download($caminhoCompleto, $nomeArquivo);
-})->name('documentos.download')->middleware('permission:documentos.baixar');
+    Route::get('/documentos/{id}/download', function (int $id) {
+        $documento = DocumentoDigitalizado::findOrFail($id);
 
-Route::get('/documentos/{id}/visualizar', function ($id) {
-    $documento = DocumentoDigitalizado::findOrFail($id);
+        if (! $documento->arquivoExiste()) {
+            abort(404, 'Arquivo não encontrado');
+        }
 
-    if (!Storage::disk('public')->exists($documento->caminho_arquivo)) {
-        abort(404, 'Arquivo não encontrado');
-    }
+        // Registrar download na auditoria
+        TrilhaAuditoria::create([
+            'documento_digitalizado_id' => $documento->id,
+            'usuario_id' => Auth::id(),
+            'acao' => 'BAIXOU',
+            'ip_origem' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+        ]);
 
-    TrilhaAuditoria::create([
-        'documento_digitalizado_id' => $documento->id,
-        'usuario_id' => Auth::id(),
-        'acao' => 'VISUALIZOU',
-        'ip_origem' => request()->ip(),
-        'user_agent' => request()->userAgent(),
-    ]);
+        // Nome amigável para o download
+        $nomeArquivo = Str::slug($documento->titulo).'.pdf';
 
-    $caminhoCompleto = Storage::disk('public')->path($documento->caminho_arquivo);
-    $nomeArquivo = \Illuminate\Support\Str::slug($documento->titulo) . '.pdf';
+        // Força o download (stream do disco privado: local ou S3)
+        return DocumentoDigitalizado::disco()->download($documento->caminho_arquivo, $nomeArquivo);
+    })->name('documentos.download')->middleware('permission:documentos.baixar');
 
-    return response()->file($caminhoCompleto, [
-        'Content-Type' => 'application/pdf',
-        'Content-Disposition' => 'inline; filename="' . $nomeArquivo . '"',
-    ]);
-})->name('documentos.visualizar')->middleware('permission:documentos.visualizar');
+    Route::get('/documentos/{id}/visualizar', function (int $id) {
+        $documento = DocumentoDigitalizado::findOrFail($id);
+
+        if (! $documento->arquivoExiste()) {
+            abort(404, 'Arquivo não encontrado');
+        }
+
+        TrilhaAuditoria::create([
+            'documento_digitalizado_id' => $documento->id,
+            'usuario_id' => Auth::id(),
+            'acao' => 'VISUALIZOU',
+            'ip_origem' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+        ]);
+
+        $nomeArquivo = Str::slug($documento->titulo).'.pdf';
+
+        return DocumentoDigitalizado::disco()->response(
+            $documento->caminho_arquivo,
+            $nomeArquivo,
+            ['Content-Type' => 'application/pdf'],
+            'inline'
+        );
+    })->name('documentos.visualizar')->middleware('permission:documentos.visualizar');
 
     // ==========================================
     // VERIFICAR INTEGRIDADE
     // ==========================================
-    Route::get('/documentos/{id}/verificar', function ($id) {
+    Route::get('/documentos/{id}/verificar', function (int $id) {
         $documento = DocumentoDigitalizado::findOrFail($id);
-        
-        if (!Storage::disk('public')->exists($documento->caminho_arquivo)) {
+
+        $hashAtual = $documento->hashDoArquivo();
+
+        if ($hashAtual === null) {
             return response()->json([
                 'integro' => false,
                 'mensagem' => 'Arquivo não encontrado no storage',
             ], 404);
         }
-        
-        $caminhoCompleto = Storage::disk('public')->path($documento->caminho_arquivo);
-        $hashAtual = hash_file('sha256', $caminhoCompleto);
         $integro = $hashAtual === $documento->hash_sha256;
-        
+
         // Registrar verificação na auditoria
         TrilhaAuditoria::create([
             'documento_digitalizado_id' => $documento->id,
@@ -374,8 +374,8 @@ Route::get('/documentos/{id}/visualizar', function ($id) {
             'ip_origem' => request()->ip(),
             'user_agent' => request()->userAgent(),
         ]);
-        
-         return Inertia::render('Documentos/Verificar', [
+
+        return Inertia::render('Documentos/Verificar', [
             'documento' => $documento,
             'integro' => $integro,
             'hash_atual' => $hashAtual,

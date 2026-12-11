@@ -25,7 +25,7 @@ class EsicController extends Controller
         $validated = $request->validate([
             'nome_solicitante' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255'],
-            'cpf' => ['nullable', 'string', 'max:14', new ValidCpf()],
+            'cpf' => ['nullable', 'string', 'max:14', new ValidCpf],
             'telefone' => ['nullable', 'string', 'max:30'],
             'tipo_pessoa' => ['required', 'in:FISICA,JURIDICA'],
             'assunto' => ['required', 'string', 'max:255'],

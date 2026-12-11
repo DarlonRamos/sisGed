@@ -9,7 +9,6 @@ use App\Services\PdfValidationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 /*
@@ -76,7 +75,7 @@ Route::middleware('auth:sanctum')->group(function () {
             $caminhoSalvo = $arquivo->storeAs(
                 'documentos/'.date('Y/m/d'),
                 $nomeArquivo,
-                'public'
+                DocumentoDigitalizado::DISCO
             );
 
             // 5. Formatar CPF
@@ -141,10 +140,13 @@ Route::middleware('auth:sanctum')->group(function () {
                 'success' => false,
                 'errors' => $e->errors(),
             ], 422);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
+            // Detalhes vão para o log; o cliente recebe apenas uma mensagem genérica.
+            report($e);
+
             return response()->json([
                 'success' => false,
-                'errors' => ['geral' => ['Erro ao processar: '.$e->getMessage()]],
+                'errors' => ['geral' => ['Erro interno ao processar o documento.']],
             ], 500);
         }
     })->middleware('permission:documentos.criar');
