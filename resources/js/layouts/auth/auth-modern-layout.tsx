@@ -56,138 +56,126 @@ export default function AuthModernLayout({
     description?: string;
 }) {
     return (
-        <div className="bg-background relative grid min-h-svh lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-            {/* ---------- Painel de marca (telas grandes) ---------- */}
-            <aside className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-950 p-12 text-white lg:flex lg:flex-col">
-                <FundoAnimado intenso />
+        <div className="bg-background relative flex min-h-svh flex-col overflow-hidden">
+            {/* Fundo único em tela cheia. */}
+            <FundoAnimado />
 
+            {/* ---------- Topo: marca + tema ---------- */}
+            <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-4 sm:px-6 sm:py-6">
                 <Link
                     href={home()}
-                    className="relative z-10 flex items-center gap-3 self-start rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    className="focus-visible:ring-ring/40 flex items-center gap-3 rounded-xl outline-none focus-visible:ring-[3px]"
                 >
-                    <span className="flex size-11 items-center justify-center rounded-xl bg-white p-1.5 shadow-lg shadow-black/20">
+                    <span className="bg-card ring-border flex size-11 items-center justify-center rounded-xl p-1.5 shadow-sm ring-1">
                         <AppLogoIcon className="size-full" />
                     </span>
                     <span className="leading-tight">
                         <span className="block text-lg font-bold tracking-tight">
-                            SisGED
+                            SisGed
                         </span>
-                        <span className="block text-xs text-indigo-200">
+                        <span className="text-muted-foreground block text-xs">
                             Gestão de Documentos Digitalizados
                         </span>
                     </span>
                 </Link>
+                <ThemeToggle />
+            </header>
 
-                <div className="relative z-10 my-auto max-w-lg space-y-10 py-12">
+            {/* ---------- Conteúdo: apresentação + formulário ---------- */}
+            <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 items-center gap-12 px-4 pb-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_26rem] xl:gap-20">
+                <section
+                    aria-label="Sobre o sistema"
+                    className="animate-in-up hidden space-y-10 lg:block"
+                >
                     <div className="space-y-4">
-                        <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-indigo-100 ring-1 ring-white/15 backdrop-blur">
+                        <span className="bg-primary/10 text-primary ring-primary/15 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ring-1">
                             <ShieldCheck className="size-3.5" aria-hidden />
                             Acervo público com equivalência legal ao papel
                         </span>
-                        <h2 className="text-4xl leading-[1.1] font-bold tracking-tight text-balance xl:text-5xl">
+                        <h2 className="max-w-xl text-4xl leading-[1.1] font-bold tracking-tight text-balance xl:text-5xl">
                             Do papel ao digital,{' '}
-                            <span className="bg-gradient-to-r from-indigo-200 via-white to-violet-200 bg-clip-text text-transparent">
+                            <span className="from-primary bg-gradient-to-r to-violet-500 bg-clip-text text-transparent">
                                 sem perder a validade.
                             </span>
                         </h2>
-                        <p className="max-w-md text-base text-indigo-100/80">
+                        <p className="text-muted-foreground max-w-md text-base">
                             Digitalize, indexe e preserve o acervo do órgão com
                             integridade verificável, temporalidade controlada e
                             transparência por padrão.
                         </p>
                     </div>
 
-                    <ul className="space-y-4">
+                    <ul className="max-w-lg space-y-3">
                         {destaques.map(({ icone: Icone, titulo, texto }) => (
                             <li
                                 key={titulo}
-                                className="flex gap-4 rounded-2xl bg-white/[0.06] p-4 ring-1 ring-white/10 backdrop-blur-sm transition-colors duration-300 hover:bg-white/10"
+                                className="glass flex gap-4 rounded-2xl p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-indigo-500/10"
                             >
-                                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-indigo-100">
+                                <span className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-xl">
                                     <Icone className="size-5" aria-hidden />
                                 </span>
                                 <span>
                                     <span className="block font-semibold">
                                         {titulo}
                                     </span>
-                                    <span className="block text-sm text-indigo-100/70">
+                                    <span className="text-muted-foreground block text-sm">
                                         {texto}
                                     </span>
                                 </span>
                             </li>
                         ))}
                     </ul>
-                </div>
+                </section>
 
-                <p className="relative z-10 text-xs text-indigo-200/70">
-                    Lei nº 14.129/2021 · Lei nº 12.527/2011 · Lei nº 8.159/1991
-                    · Decreto nº 10.278/2020
-                </p>
-            </aside>
-
-            {/* ---------- Coluna do formulário ---------- */}
-            <main className="relative flex min-h-svh flex-col overflow-hidden">
-                <FundoAnimado />
-
-                <div className="relative z-10 flex items-center justify-between p-4 sm:p-6">
-                    <Link
-                        href={home()}
-                        className="focus-visible:ring-ring/40 flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-[3px] lg:invisible"
-                    >
-                        <span className="bg-card ring-border flex size-9 items-center justify-center rounded-xl p-1 shadow-sm ring-1">
-                            <AppLogoIcon className="size-full" />
-                        </span>
-                        <span className="font-bold tracking-tight">SisGED</span>
-                    </Link>
-                    <ThemeToggle />
-                </div>
-
-                <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-4 pb-8 sm:px-6">
-                    <div className="animate-in-up w-full max-w-[26rem]">
-                        <div className="glass rounded-3xl p-6 shadow-2xl shadow-indigo-500/10 sm:p-8 dark:shadow-black/40">
-                            {(title || description) && (
-                                <div className="mb-7 space-y-1.5">
-                                    {title && (
-                                        <h1 className="text-2xl font-bold tracking-tight text-balance">
-                                            {title}
-                                        </h1>
-                                    )}
-                                    {description && (
-                                        <p className="text-muted-foreground text-sm text-pretty">
-                                            {description}
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-                            {children}
-                        </div>
-
-                        <nav aria-label="Acesso rápido" className="mt-6">
-                            <p className="text-muted-foreground mb-2.5 text-center text-xs font-medium">
-                                Acesso rápido, sem login
-                            </p>
-                            <ul className="flex flex-wrap justify-center gap-2">
-                                {linksPublicos.slice(0, 4).map((item) => (
-                                    <li key={item.title}>
-                                        <Link
-                                            href={toUrl(item.href)}
-                                            className="glass text-foreground/80 hover:text-foreground hover:border-primary/30 focus-visible:ring-ring/40 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-200 outline-none hover:-translate-y-0.5 focus-visible:ring-[3px]"
-                                        >
-                                            {item.icon && (
-                                                <item.icon
-                                                    className="text-primary size-3.5"
-                                                    aria-hidden
-                                                />
-                                            )}
-                                            {item.title}
-                                        </Link>
-                                    </li>
-                                ))}
-                            </ul>
-                        </nav>
+                <div className="animate-in-up mx-auto w-full max-w-[26rem]">
+                    <div className="glass rounded-3xl p-6 shadow-2xl shadow-indigo-500/10 sm:p-8 dark:shadow-black/40">
+                        {(title || description) && (
+                            <div className="mb-7 space-y-1.5">
+                                {title && (
+                                    <h1 className="text-2xl font-bold tracking-tight text-balance">
+                                        {title}
+                                    </h1>
+                                )}
+                                {description && (
+                                    <p className="text-muted-foreground text-sm text-pretty">
+                                        {description}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                        {children}
                     </div>
+
+                    <nav aria-label="Acesso rápido" className="mt-6">
+                        <p className="text-muted-foreground mb-2.5 text-center text-xs font-medium">
+                            Acesso rápido, sem login
+                        </p>
+                        <ul className="flex flex-wrap justify-center gap-2">
+                            {linksPublicos.slice(0, 4).map((item) => (
+                                <li key={item.title}>
+                                    <Link
+                                        href={toUrl(item.href)}
+                                        className="glass text-foreground/80 hover:text-foreground hover:border-primary/30 focus-visible:ring-ring/40 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-200 outline-none hover:-translate-y-0.5 focus-visible:ring-[3px]"
+                                    >
+                                        {item.icon && (
+                                            <item.icon
+                                                className="text-primary size-3.5"
+                                                aria-hidden
+                                            />
+                                        )}
+                                        {item.title}
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    </nav>
                 </div>
             </main>
+
+            <footer className="text-muted-foreground relative z-10 mx-auto w-full max-w-6xl px-4 py-5 text-center text-xs sm:px-6 lg:text-left">
+                Lei nº 14.129/2021 · Lei nº 12.527/2011 · Lei nº 8.159/1991 ·
+                Decreto nº 10.278/2020
+            </footer>
         </div>
     );
 }

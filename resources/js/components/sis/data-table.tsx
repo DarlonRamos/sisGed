@@ -91,7 +91,7 @@ const alinhamento = {
 };
 
 /**
- * Tabela de dados do SisGED.
+ * Tabela de dados do SisGed.
  *
  * - cabeçalho fixo (sticky) dentro da área rolável;
  * - ordenação pelo cabeçalho (servidor ou cliente), com aria-sort;

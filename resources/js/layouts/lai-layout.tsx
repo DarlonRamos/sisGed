@@ -77,7 +77,7 @@ export default function LaiLayout({ children }: { children: ReactNode }) {
                         </span>
                         <span className="leading-tight">
                             <span className="block text-sm font-bold">
-                                SisGED
+                                SisGed
                             </span>
                             <span className="text-muted-foreground block text-xs">
                                 Portal da Transparência
@@ -208,7 +208,7 @@ export default function LaiLayout({ children }: { children: ReactNode }) {
                                 className="text-primary size-4"
                                 aria-hidden
                             />
-                            SisGED
+                            SisGed
                         </p>
                         <p className="text-muted-foreground text-xs leading-relaxed">
                             Sistema de Gestão de Documentos Digitalizados.

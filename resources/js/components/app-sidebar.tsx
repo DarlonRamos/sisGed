@@ -25,10 +25,7 @@ import { dashboard } from '@/routes';
 import type { Auth } from '@/types';
 
 export function AppSidebar() {
-    const { name, auth } = usePage().props as {
-        name: string;
-        auth?: Auth;
-    };
+    const { auth } = usePage().props as { auth?: Auth };
 
     const grupos = filtrarPorPermissao(
         gruposNavegacao,
@@ -51,7 +48,7 @@ export function AppSidebar() {
                                 </div>
                                 <div className="min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
                                     <span className="block truncate text-sm font-bold tracking-tight">
-                                        {name}
+                                        SisGed
                                     </span>
                                     <span className="text-muted-foreground block truncate text-[11px]">
                                         Gestão de Documentos

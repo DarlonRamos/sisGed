@@ -10,7 +10,7 @@ import SettingsLayout from '@/layouts/settings/layout';
 
 import './bootstrap';
 
-const appName = import.meta.env.VITE_APP_NAME || 'SisGED';
+const appName = import.meta.env.VITE_APP_NAME || 'SisGed';
 
 function AppWrapper({ children }: { children: React.ReactNode }) {
     useFlashToast();

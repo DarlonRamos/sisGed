@@ -50,7 +50,7 @@ export default function Welcome() {
                         <span className="bg-primary/10 ring-primary/20 flex size-10 items-center justify-center rounded-xl p-1.5 ring-1">
                             <AppLogoIcon className="size-7" />
                         </span>
-                        <span className="font-bold">SisGED</span>
+                        <span className="font-bold">SisGed</span>
                     </Link>
                     <div className="flex items-center gap-2">
                         <ThemeToggle />
@@ -167,7 +167,7 @@ export default function Welcome() {
                 </main>
 
                 <footer className="text-muted-foreground relative z-10 mx-auto w-full max-w-6xl px-4 py-6 text-xs">
-                    SisGED · Sistema de Gestão de Documentos Digitalizados
+                    SisGed · Sistema de Gestão de Documentos Digitalizados
                 </footer>
             </div>
         </>

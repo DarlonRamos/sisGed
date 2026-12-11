@@ -372,7 +372,7 @@ function VerificarAutenticidade() {
                     <p className="text-muted-foreground text-pretty">
                         Recebeu uma cópia de documento? Informe o hash SHA-256
                         impresso no espelho de metadados para confirmar que ela
-                        foi emitida pelo SisGED e não foi alterada.
+                        foi emitida pelo SisGed e não foi alterada.
                     </p>
                 </div>
 

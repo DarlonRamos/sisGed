@@ -242,7 +242,7 @@ class LaiController extends Controller
         $assinatura = $documento->assinaturaAtiva;
 
         return [
-            'portal' => 'SisGED — Portal da Transparência (LAI)',
+            'portal' => 'SisGed — Portal da Transparência (LAI)',
             'gerado_em' => now()->toIso8601String(),
             'documento' => [
                 'id' => $documento->id,
